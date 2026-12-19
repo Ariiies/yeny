@@ -72,6 +72,17 @@ dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
     "psutil>=5.9",
+    "sqlalchemy>=2.0",
+    "cryptography>=41.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "psutil>=5.9",
+    "sqlalchemy>=2.0",
+    "cryptography>=41.0",
 ]
 
 [project.urls]
