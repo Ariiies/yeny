@@ -268,7 +268,19 @@ the [benchmark documentation package](https://github.com/Ariiies/yeny/blob/main/
 
 ## Testing
 
+### Recommended (`uv`)
+
 ```bash
+uv sync
+uv run pytest -q
+```
+
+### Standard `pip` fallback
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
 python -m pytest -q
 ```
 
