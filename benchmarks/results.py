@@ -24,7 +24,6 @@ from typing import Any, Mapping, Optional, Sequence, Set, Tuple
 from .config import (
     EXPECTED_GENERATOR_VERSION,
     EXPECTED_QUERY_SET_VERSION,
-    SUPPORTED_ENGINES,
     load_profiles,
     load_reference_hashes,
 )
@@ -33,7 +32,7 @@ from .metrics import summarize_samples
 
 SUPPORTED_SCHEMA_VERSION = "1.0"
 VALID_UNITS = {"ns", "bytes", "count"}
-VALID_ENGINES = set(SUPPORTED_ENGINES)
+VALID_ENGINES = {"core", "lite"}
 VALID_BACKENDS = {"json", "sqlite", "mmap"}
 VALID_PHASES = {"build", "load_json", "load_sqlite", "load_mmap"}
 VALID_QUERY_CATEGORIES = {

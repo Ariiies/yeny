@@ -29,7 +29,6 @@ from yeny.utils.nlp import WordTokenizer
 
 from .config import (
     BenchmarkProfile,
-    SUPPORTED_ENGINES,
     load_profiles,
     load_reference_hashes,
 )
@@ -66,7 +65,7 @@ class _RequestContext:
 
     Attributes:
         profile: Validated deterministic dataset profile.
-        engine: Engine key: ``"core"``, ``"lite"``, or ``"count"``.
+        engine: Engine key, either ``"core"`` or ``"lite"``.
         warmups: Unmeasured searches executed before each query.
         repetitions: Measured searches per non-repeated query.
         workspace: Per-engine directory shared by the build and load
@@ -115,7 +114,7 @@ def _parse_request(request: Dict[str, Any]) -> _RequestContext:
         raise ValueError(f"Unknown benchmark profile: {profile_name}")
 
     engine = str(request["engine"])
-    if engine not in SUPPORTED_ENGINES:
+    if engine not in {"core", "lite"}:
         raise ValueError(f"Unknown Yeny engine: {engine}")
 
     warmups = int(request["warmups"])

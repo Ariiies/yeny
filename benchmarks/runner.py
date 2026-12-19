@@ -2,7 +2,7 @@
 
 Each engine runs one build phase plus one load phase per persistence
 backend, every phase in a new interpreter inside one unique temporary
-directory. This prevents CoreEngine, LiteEngine, and CountEngine from sharing Python
+directory. This prevents CoreEngine and LiteEngine from sharing Python
 state, keeps every backend load process-cold, and avoids accidentally
 autoloading an existing ``yeny_data`` directory.
 """
@@ -69,7 +69,7 @@ def _run_worker(
     """Run one worker phase in an isolated process.
 
     Args:
-        engine: Engine key: ``"core"``, ``"lite"``, or ``"count"``.
+        engine: Engine key, either ``"core"`` or ``"lite"``.
         config: Validated benchmark run configuration.
         workspace: Per-engine workspace shared by the build and load
             phases.
@@ -162,7 +162,7 @@ def _run_engine(
     engine finishes, including after worker failures.
 
     Args:
-        engine: Engine key: ``"core"``, ``"lite"``, or ``"count"``.
+        engine: Engine key, either ``"core"`` or ``"lite"``.
         config: Validated benchmark run configuration.
         progress: Optional callback receiving one ``[engine/phase]``
             message per phase.

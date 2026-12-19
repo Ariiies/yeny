@@ -1,6 +1,6 @@
 # Search engines
 
-Yeny includes three search engines with different performance profiles. All three work in pure Python, with no external dependencies.
+Yeny includes two search engines with different performance profiles. Both work in pure Python, with no external dependencies.
 
 ---
 
@@ -117,72 +117,19 @@ This means that LiteEngine works well with typos and partial matches.
 
 ---
 
-## CountEngine — Raw term frequency
-
-`CountEngine` is an ultra-lightweight bag-of-words engine that scores documents by **raw term-frequency counts** over `CompactPostings`. No IDF, no vector norms, and no document-length normalization.
-
-```python
-from yeny import Yeny
-
-searcher = Yeny.from_dict(data, name="counts", engine="count")
-```
-
-### How does it work?
-
-The score for each matching document is simply the sum of raw term frequencies across query terms (including duplicate query terms):
-
-```
-score(d, Q) = Σ tf(t, d)   for each term t in query Q
-```
-
-Ties break deterministically by insertion order (internal `doc_id` ascending), independent of query term order. It also supports `.yny` binary persistence and zero-copy `mmap` loading via `YnyHandle`.
-
-### Default Tokenizer
-
-`WordTokenizer` — Extracts words only (ignores numbers, converts to lowercase).
-
-```python
-from yeny.utils.nlp import WordTokenizer
-
-WordTokenizer()("Python 3.11 is awesome!")
-# → ["python", "is", "awesome"]
-```
-
-### When to use CountEngine
-
-- **Exact keyword counting** where raw occurrences matter more than length normalization or IDF
-- **Maximum throughput with low RAM** — avoids division, logarithms, and L2 norm computation
-- **Incremental indexing** — supports `add_documents()` and `remove_documents()`
-- **Predictable tie ordering** — ties always follow corpus insertion order
-
-> **📐 Mathematical Note — Raw Term Frequency**
->
-> ```
-> score(d, Q) = Σ tf(t, d)
-> ```
->
-> Where:
-> - `tf(t, d)` = raw count of term `t` in document `d`
-> - Duplicate terms in query `Q` accumulate their counts
-> - **Score scale:** Unlike `CoreEngine` cosine similarity (`0.0–1.0`) or `LiteEngine` length-normalized TF, `CountEngine` returns raw, **unbounded `float` scores that can exceed `1.0`** (for example, `3.0` when a query term appears three times in a document).
-
----
-
 ## Comparative table
 
-| Feature | CoreEngine | LiteEngine | CountEngine |
-|---|---|---|---|
-| **Algorithm** | TF-IDF + Cosine Similarity | Normalized TF | Raw TF (Count) |
-| **Score scale** | `0.0 – 1.0` (cosine) | Normalized by `|d|` | Unbounded `float` (`> 1.0`) |
-| **Precision** | ⭐⭐⭐ High | ⭐⭐ Good | ⭐ Basic (exact counts) |
-| **RAM Usage** | Moderate | Low | Low |
-| **Speed** | Quick | Very fast | Fastest |
-| **Dependencies** | None | None | None |
-| **Default tokenizer** | `WordTokenizer` | `CharNgramTokenizer(3)` | `WordTokenizer` |
-| **`.yny` / `mmap`** | Yes (v3) | Yes (v2) | Yes (v2) |
-| **`add_documents()`** | No | Yes | Yes |
-| **`remove_documents()`** | No | Yes | Yes |
-| **Best for** | Precision | Volume + Fuzzy | Raw counts + Max speed |
+| Feature | CoreEngine | LiteEngine |
+|---|---|---|
+| **Algorithm** | TF-IDF + Cosine Similarity | Normalized TF |
+| **Precision** | ⭐⭐⭐ High | ⭐⭐ Good |
+| **RAM Usage** | Moderate | Low |
+| **Speed** | Quick | Very fast |
+| **Dependencies** | None | None |
+| **Default tokenizer** | `WordTokenizer` | `CharNgramTokenizer(3)` |
+| **`add_documents()`** | No | Yes |
+| **`remove_documents()`** | No | Yes |
+| **Best for** | Precision | Volume + Fuzzy |
 
 ---
 
@@ -218,24 +165,6 @@ engine.build_index(["documento uno", "documento dos", "documento tres"])
 resultados = engine.search("uno tres", top_k=2)
 for doc_id, score in resultados:
     print(f"  {doc_id}: {score:.4f}")
-```
-
-```python
-from yeny.engines import CountEngine
-
-engine = CountEngine()
-engine.build_index({
-    "doc1": "python python search",
-    "doc2": "python search search search",
-    "doc3": "java database",
-})
-
-# Scores are unbounded floats (raw term-frequency counts)
-results = engine.search("python search", top_k=2)
-for doc_id, score in results:
-    print(f"  {doc_id}: {score:.1f}")
-# → doc2: 4.0
-# → doc1: 3.0
 ```
 
 This is useful when you want to integrate just the search logic into your own application, without persistence or orchestration.

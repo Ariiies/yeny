@@ -49,24 +49,6 @@ def test_validate_result_accepts_both_engines():
 
 
 @pytest.mark.unit
-def test_validate_result_and_schema_accept_count_engine():
-    validate_result(build_valid_result(engines=("core", "lite", "count")))
-
-    schema_path = (
-        Path(__file__).parents[2]
-        / "benchmarks"
-        / "schema"
-        / "result.schema.json"
-    )
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    config_enum = schema["properties"]["configuration"]["properties"]["engines"]["items"]["enum"]
-    measurement_enum = schema["properties"]["measurements"]["items"]["properties"]["engine"]["enum"]
-
-    assert "count" in config_enum
-    assert "count" in measurement_enum
-
-
-@pytest.mark.unit
 @pytest.mark.parametrize(
     ("field", "value"),
     [

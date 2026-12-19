@@ -97,41 +97,6 @@ def test_tiny_benchmark_roundtrips_every_backend(tmp_path):
 
 
 @pytest.mark.integration
-def test_tiny_benchmark_runs_count_engine_and_roundtrips_all_backends(tmp_path):
-    config = BenchmarkRunConfig(
-        profile="tiny",
-        engines=("count",),
-        warmups=0,
-        repetitions=1,
-        output_dir=tmp_path,
-    )
-
-    result, _ = run_benchmarks(config)
-
-    assert result["configuration"]["engines"] == ["count"]
-    memory_phases = {
-        item["phase"]
-        for item in result["measurements"]
-        if item["engine"] == "count" and item["name"].startswith("memory_")
-    }
-    assert memory_phases == {"build", "load_json", "load_sqlite", "load_mmap"}
-
-    roundtrips = [
-        item
-        for item in result["measurements"]
-        if item["name"] == "roundtrip_verified"
-    ]
-    assert {(item["engine"], item["backend"]) for item in roundtrips} == {
-        ("count", "json"),
-        ("count", "sqlite"),
-        ("count", "mmap"),
-    }
-    assert {tuple(item["samples"]) for item in roundtrips} == {
-        (result["queries"]["queries"],)
-    }
-
-
-@pytest.mark.integration
 def test_tiny_benchmark_reports_memory_explicitly(tmp_path):
     config = BenchmarkRunConfig(
         profile="tiny",
