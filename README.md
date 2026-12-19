@@ -44,7 +44,7 @@ It follows a progressive-power philosophy:
 
 ## Features
 
-- Pure Python engines (`core` and `lite`)
+- Pure Python engines (`core`, `lite`, and `count`)
 - Built-in NLP preprocessors and tokenizers
 - Ranked retrieval with structured response models
 - **Binary persistence (`.yny`)** — memory-mapped index files for near-zero RAM loading, plus lightweight SQLite metadata (WAL mode). Persistence is **automatic** — `from_dict()`, `from_list()`, and `from_table()` all save without calling `.save()`.
@@ -194,6 +194,7 @@ Documents → Preprocessors → Engine → Storage
 - `yeny.engines`:
     - `CoreEngine`: TF-IDF + cosine similarity
     - `LiteEngine`: lightweight normalized TF approach
+    - `CountEngine`: raw term-frequency (bag-of-words) scoring
 - `yeny.storage`:
     - `MetadataStorage` **(recommended)**: SQLite WAL for metadata + `.yny` binaries for index data
     - `JSONStorage`: plain `.json` files (simple / debugging)
@@ -207,7 +208,7 @@ Documents → Preprocessors → Engine → Storage
 ## Why Yeny?
 
 > **Note:** The comparison below is qualitative. Yeny benchmarks compare its
-> own `core` and `lite` engines; they do not benchmark external projects.
+> own `core`, `lite`, and `count` engines; they do not benchmark external projects.
 
 | Feature | Yeny | Whoosh | Meilisearch | Elasticsearch |
 |---|---|---|---|---|
@@ -246,8 +247,8 @@ Useful entry points:
 
 ## Benchmarks
 
-Yeny includes a deterministic local suite for comparing `CoreEngine` and
-`LiteEngine` with the same generated corpus, queries, and tokenizer:
+Yeny includes a deterministic local suite for comparing `CoreEngine`,
+`LiteEngine`, and `CountEngine` with the same generated corpus, queries, and tokenizer:
 
 ```bash
 python -m benchmarks run --profile tiny
@@ -303,7 +304,6 @@ Development moves step by step—prioritizing pure-Python ergonomics first, whil
 | Engine | Status | Description |
 |---|---|---|
 | **BM25Engine** | 🧪 Planned | BM25 relevance scoring — better IDF saturation and document length normalization than TF-IDF. Ideal for general-purpose search. |
-| **NanoEngine / CountEngine** | 🧪 Planned | Ultra-lightweight raw term-frequency (bag-of-words) engine with zero normalization overhead. Built for maximum speed in simple keyword-matching scenarios alongside `LiteEngine`. |
 
 ### Parallel Track: Rust Acceleration
 

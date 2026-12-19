@@ -39,7 +39,7 @@ The primary entry point is `yeny.Yeny` (`src/yeny/main.py`). Rather than maintai
 
 ### Decoupling via `_internals.py`
 To prevent circular imports between `main.py` and mixins, internal shared state resides in `src/yeny/_internals.py`:
-- **`_ENGINE_REGISTRY`:** Maps engine identifiers (`"core"`, `"lite"`) to their concrete classes.
+- **`_ENGINE_REGISTRY`:** Maps engine identifiers (`"core"`, `"lite"`, `"count"`) to their concrete classes.
 - **Lazy Loaders:** `_get_alchemy_storage_class()` and `_get_database_reader_class()` defer importing optional dependencies until explicitly requested.
 - **SQL Utilities:** `_build_sql_text_expr()` generates raw multi-column concatenation expressions for database queries.
 
@@ -62,6 +62,7 @@ src/yeny/
 │   ├── base.py          # BaseEngine abstract contract
 │   ├── core.py          # CoreEngine (TF-IDF + cosine similarity, .yny/mmap supported)
 │   ├── lite.py          # LiteEngine (Normalized TF, .yny/mmap supported)
+│   ├── count.py         # CountEngine (Raw TF count, .yny/mmap supported)
 │   └── plus.py          # Optional vectorized engines (NumpyEngine, PolarsEngine) & selector factory
 ├── storage/             # Index persistence backends & ingestion
 │   ├── base.py          # BaseStorage universal interface
@@ -95,6 +96,7 @@ src/yeny/
 2. **`engines/`:**
    - `CoreEngine`: TF-IDF relevance with cosine similarity. Maintains inverted index with `CompactPostings` and precomputes scalar L2 norms (`doc_norms`). Fully supports `.yny` binary persistence and zero-copy `mmap` loading via `YnyHandle`. Default tokenizer: `WordTokenizer`.
    - `LiteEngine`: Normalized Term Frequency scoring (`score = sum(tf(t, d) / |d|)`). Eliminates IDF and vector overhead for maximum throughput and minimal memory. Fully supports `.yny` binary persistence and zero-copy `mmap` loading via `YnyHandle`. Default tokenizer: `CharNgramTokenizer(3)` with lowercase.
+   - `CountEngine`: Raw Term Frequency scoring (`score = sum(tf(t, d))`) returning unbounded `float` scores (`> 1.0`) with no IDF or length normalization and deterministic insertion-order tie-breaking. Fully supports `.yny` binary persistence and zero-copy `mmap` loading via `YnyHandle`. Default tokenizer: `WordTokenizer`.
    - `plus.py`: Optional acceleration layer offering `NumpyEngine` (SIMD matrix operations) and `PolarsEngine` (lazy columnar processing for large corpora), with availability flags (`HAS_NUMPY`, `HAS_POLARS`) and the `get_engine(preference="auto")` selector factory. Gated behind optional dependencies (`pip install yeny[plus]` / numpy / polars).
 3. **`storage/`:**
    - `MetadataStorage` **(Recommended Default):** Stores aliases, document counts, and shard registries in SQLite (`yeny_meta.db` with WAL mode). Heavy posting data is offloaded to `.yny` binaries.
