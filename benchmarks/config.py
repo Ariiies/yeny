@@ -161,6 +161,8 @@ class BenchmarkRunConfig:
             ``benchmarks/results``.
         require_memory: When ``True``, the run aborts unless at least one
             RSS measurement mechanism exists on this host.
+        native: ``True`` forces Rust native tokenizers, ``False`` forces
+            pure Python, and ``None`` auto-detects.
     """
 
     profile: str = "tiny"
@@ -169,6 +171,7 @@ class BenchmarkRunConfig:
     repetitions: int = 10
     output_dir: Optional[Path] = None
     require_memory: bool = False
+    native: Optional[bool] = None
 
     def validate(self) -> None:
         """Validate the run before launching subprocesses.
@@ -194,6 +197,8 @@ class BenchmarkRunConfig:
             raise ValueError("warmups cannot be negative")
         if self.repetitions <= 0:
             raise ValueError("repetitions must be greater than zero")
+        if self.native is not None and not isinstance(self.native, bool):
+            raise ValueError("native must be a boolean or None")
         self.resolved_output_dir()
 
     def resolved_output_dir(self) -> Path:

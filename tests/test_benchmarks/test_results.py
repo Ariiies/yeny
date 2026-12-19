@@ -390,3 +390,51 @@ def test_write_result_does_not_overwrite_existing_run(tmp_path):
 
     with pytest.raises(ValueError, match="already exists"):
         write_result(result, tmp_path)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("native", [True, False, None])
+@pytest.mark.parametrize("native_enabled", [True, False])
+def test_validate_result_accepts_native_metadata(native, native_enabled):
+    def mutate(result):
+        result["configuration"]["native"] = native
+        result["configuration"]["native_enabled"] = native_enabled
+
+    validate_result(_corrupt(mutate))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("native", "yes"),
+        ("native", 1),
+        ("native_enabled", None),
+        ("native_enabled", "true"),
+        ("native_enabled", 1),
+    ],
+)
+def test_validate_result_rejects_invalid_native_metadata(field, value):
+    def mutate(result):
+        result["configuration"][field] = value
+
+    with pytest.raises(ValueError, match=field):
+        validate_result(_corrupt(mutate))
+
+
+@pytest.mark.unit
+def test_result_schema_declares_optional_native_fields():
+    schema_path = (
+        Path(__file__).parents[2]
+        / "benchmarks"
+        / "schema"
+        / "result.schema.json"
+    )
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    config_schema = schema["properties"]["configuration"]
+    props = config_schema["properties"]
+
+    assert "native" not in config_schema["required"]
+    assert "native_enabled" not in config_schema["required"]
+    assert props["native"]["type"] == ["boolean", "null"]
+    assert props["native_enabled"]["type"] == "boolean"

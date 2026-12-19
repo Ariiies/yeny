@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Mapping, Tuple
 from yeny import Yeny
 from yeny.config import YenyOptions
 from yeny.utils.nlp import WordTokenizer
+from yeny.utils.nlp.tokenizers import USING_NATIVE_TOKENIZERS
 
 from .config import (
     BenchmarkProfile,
@@ -362,6 +363,7 @@ def _execute_build_phase(context: _RequestContext) -> Dict[str, Any]:
         "measurements": measurements,
         "memory": collect_self_memory(),
         "pid": os.getpid(),
+        "using_native_tokenizers": bool(USING_NATIVE_TOKENIZERS),
     }
 
 
@@ -505,6 +507,7 @@ def _execute_backend_load_phase(
         "measurements": measurements,
         "memory": collect_self_memory(),
         "pid": os.getpid(),
+        "using_native_tokenizers": bool(USING_NATIVE_TOKENIZERS),
     }
 
 

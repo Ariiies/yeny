@@ -71,6 +71,14 @@
         },
         "require_memory": {
           "type": "boolean"
+        },
+        "native": {
+          "type": ["boolean", "null"],
+          "description": "Requested tokenizer mode: true (--native), false (--no-native), or null (auto-detect)."
+        },
+        "native_enabled": {
+          "type": "boolean",
+          "description": "Effective tokenizer backend recorded during the run: true for Rust native, false for pure Python."
         }
       }
     },
