@@ -508,10 +508,13 @@ class AutomationMixin:
             self.connect_source(connection_url)
 
         # Auto-detect incremental mode based on engine scoring model:
-        # LiteEngine (registry key "lite"): TF scoring, exact incremental — no precision loss
-        # CoreEngine (registry key "core"): TF-IDF cosine, IDF drifts with incremental → full rebuild
+        # LiteEngine ("lite") and CountEngine ("count") have exact incremental updates — no IDF drift
+        # CoreEngine ("core"): TF-IDF cosine, IDF drifts with incremental → full rebuild
         if incremental is None:
-            incremental = isinstance(self.engine, _ENGINE_REGISTRY["lite"])
+            incremental = isinstance(
+                self.engine,
+                (_ENGINE_REGISTRY["lite"], _ENGINE_REGISTRY["count"]),
+            )
 
         # Auto-generate delta_fn for incremental mode (via sync layer)
         if incremental and delta_fn is None:
