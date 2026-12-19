@@ -58,7 +58,7 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "enum": ["core", "lite"]
+            "enum": ["core", "lite", "count"]
           }
         },
         "warmups": {
@@ -186,7 +186,7 @@
           },
           "engine": {
             "type": "string",
-            "enum": ["core", "lite"]
+            "enum": ["core", "lite", "count"]
           },
           "backend": {
             "type": "string",

@@ -44,7 +44,7 @@ Sigue una filosofía de potencia progresiva:
 
 ## Características
 
-- Motores en Python puro (`core` y `lite`)
+- Motores en Python puro (`core`, `lite` y `count`)
 - Preprocesadores y tokenizadores NLP integrados
 - Recuperación con ranking y modelos de respuesta estructurados
 - **Persistencia binaria (`.yny`)** — archivos de índice mapeados en memoria para carga con RAM casi cero, más metadatos ligeros en SQLite (modo WAL). La persistencia es **automática** — `from_dict()`, `from_list()` y `from_table()` guardan sin necesidad de llamar a `.save()`.
@@ -194,6 +194,7 @@ Documentos → Preprocesadores → Motor → Almacenamiento
 - `yeny.engines`:
     - `CoreEngine`: TF-IDF + similitud del coseno
     - `LiteEngine`: enfoque ligero de TF normalizado
+    - `CountEngine`: scoring por frecuencia de términos bruta (bag-of-words)
 - `yeny.storage`:
     - `MetadataStorage` **(recomendado)**: SQLite WAL para metadatos + binarios `.yny` para datos del índice
     - `JSONStorage`: archivos `.json` simples (simple / depuración)
@@ -207,7 +208,7 @@ Documentos → Preprocesadores → Motor → Almacenamiento
 ## ¿Por qué Yeny?
 
 > **Nota:** La comparación a continuación es cualitativa. Los benchmarks de Yeny comparan
-> sus propios motores `core` y `lite`; no evalúan proyectos externos.
+> sus propios motores `core`, `lite` y `count`; no evalúan proyectos externos.
 
 | Característica | Yeny | Whoosh | Meilisearch | Elasticsearch |
 |---|---|---|---|---|
@@ -246,8 +247,8 @@ Puntos de entrada útiles:
 
 ## Benchmarks
 
-Yeny incluye una suite determinista local para comparar `CoreEngine` y
-`LiteEngine` con el mismo corpus generado, consultas y tokenizador:
+Yeny incluye una suite determinista local para comparar `CoreEngine`,
+`LiteEngine` y `CountEngine` con el mismo corpus generado, consultas y tokenizador:
 
 ```bash
 python -m benchmarks run --profile tiny
@@ -292,7 +293,6 @@ El desarrollo avanza paso a paso—priorizando la ergonomía en Python puro prim
 | Motor | Estado | Descripción |
 |---|---|---|
 | **BM25Engine** | 🧪 Planificado | Scoring de relevancia BM25 — mejor saturación IDF y normalización por longitud de documento que TF-IDF. Ideal para búsqueda de propósito general. |
-| **NanoEngine / CountEngine** | 🧪 Planificado | Motor ultraligero de frecuencia de términos bruta (bag-of-words) con cero overhead de normalización. Diseñado para máxima velocidad en escenarios de coincidencia simple de palabras clave junto a `LiteEngine`. |
 
 ### Vía Paralela: Aceleración con Rust
 

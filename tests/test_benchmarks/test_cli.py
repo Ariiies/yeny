@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.cli import main
+from benchmarks.cli import _selected_engines, build_parser, main
 
 from .result_fixtures import build_valid_result
 
@@ -255,4 +255,14 @@ def test_cli_aggregate_refuses_to_overwrite(capsys, tmp_path):
     assert exit_code == 4
     assert "already exists" in captured.err
     assert output.read_text(encoding="utf-8") == "# existing"
+
+
+@pytest.mark.unit
+def test_cli_engine_selection_defaults_to_all_supported_engines():
+    args = build_parser().parse_args(["run"])
+
+    assert args.engine == "all"
+    assert _selected_engines("all") == ("core", "lite", "count")
+    assert _selected_engines("both") == ("core", "lite")
+    assert _selected_engines("count") == ("count",)
 

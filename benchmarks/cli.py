@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import List, Optional, Sequence
 
 from .aggregate import AggregateError, aggregate_results, load_run, write_aggregate
-from .config import BenchmarkRunConfig, load_profiles
+from .config import BenchmarkRunConfig, SUPPORTED_ENGINES, load_profiles
 from .memory import MemoryUnavailableError
 from .reporting import render_markdown_report, render_results_table
 from .results import validate_result, write_report
@@ -56,9 +56,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_parser.add_argument(
         "--engine",
-        choices=("both", "core", "lite"),
-        default="both",
-        help="Engine selection (default: both).",
+        choices=("all", "both", *SUPPORTED_ENGINES),
+        default="all",
+        help="Engine selection (default: all).",
     )
     run_parser.add_argument(
         "--warmups",
@@ -135,7 +135,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _selected_engines(selection: str) -> Sequence[str]:
     """Expand the CLI engine selection into concrete engine names."""
-    return ("core", "lite") if selection == "both" else (selection,)
+    if selection == "all":
+        return SUPPORTED_ENGINES
+    if selection == "both":
+        return ("core", "lite")
+    return (selection,)
 
 
 def _load_result(path: Path) -> dict:
