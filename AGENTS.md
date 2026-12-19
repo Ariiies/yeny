@@ -12,20 +12,20 @@ Pure-Python (3.10+) modular full-text search toolkit with zero mandatory core de
 
 ## 2. Standard Commands
 
-Execute commands via bash from the workspace root using the project's active Python 3.10+ environment (package lives under `src/yeny/` and assumes editable install):
+Execute commands via bash from the workspace root using `uv run` (package lives under `src/yeny/`, synced via `uv sync`):
 
 ```bash
 # Run full test suite (quiet)
-python -m pytest -q
+uv run pytest -q
 
 # Run targeted test file
-python -m pytest -q tests/test_core/test_core_engine.py
+uv run pytest -q tests/test_core/test_core_engine.py
 
 # Run single test by expression
-python -m pytest -q tests/test_core/test_core_engine.py -k "test_search_returns_ranked_results"
+uv run pytest -q tests/test_core/test_core_engine.py -k "test_search_returns_ranked_results"
 
 # Run local benchmark suite
-python -m benchmarks run --profile tiny
+uv run python -m benchmarks run --profile tiny
 ```
 
 ---
@@ -46,7 +46,7 @@ Pydantic Policy: Never add Pydantic or third-party validation libraries to the c
 Type Annotations: Add concise Python 3.10+ type hints on all new or modified public signatures and avoid repeating them in docstrings.
 
 ### Mandatory Test Gate & Ephemeral Storage
-- Always execute `python -m pytest -q` before declaring any task finished.
+- Always execute `uv run pytest -q` before declaring any task finished.
 - In tests, always use `MemoryStorage`, pass `persist=False`, or utilize pytest's `tmp_path` fixture.
 - Never write persistent artifacts (`yeny_meta.db`, `.yny` files) to the project root or tracked directories during test runs.
 
@@ -76,5 +76,5 @@ Before finishing any turn or declaring a task complete, verify:
 - [ ] **Zero Core Dependencies:** Core runtime relies solely on Python 3.10+ standard library.
 - [ ] **No Disk Artifacts:** Tests and executions use `MemoryStorage` or clean up temporary files.
 - [ ] **High Signal, Low Bloat:** Code and docstrings are concise, in English, and free of redundant prose.
-- [ ] **Test Gate Passed:** `python -m pytest -q` executed with zero regressions reported.
+- [ ] **Test Gate Passed:** `uv run pytest -q` executed with zero regressions reported.
 - [ ] **Git Pristine:** No commits, branches, or pushes executed.
