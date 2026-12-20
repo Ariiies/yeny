@@ -11,13 +11,16 @@ from yeny.utils.mmap_storage import (
     LazyIndex,
     YnyHandle,
     MmapDocLengths,
+    MmapDocNorms,
     MmapIdMap,
     MmapPostings,
     yny_exists,
     open_yny,
     save_yny,
 )
-from yeny.utils.compact import CompactDocLengths, CompactPostings
+from yeny.utils.compact import CompactDocLengths, CompactDocNorms, CompactPostings
+from yeny.engines.core import CoreEngine
+from yeny.utils.nlp import WordTokenizer
 
 @pytest.fixture
 def temp_yny_file(tmp_path):
@@ -749,3 +752,84 @@ class TestYnyExists:
         empty_file.touch()
         
         assert yny_exists(str(empty_file)) is False
+
+
+class TestMmapDocNorms:
+
+    def test_open_yny_wraps_doc_norms_without_dict_materialization(self, temp_yny_file):
+        norms = CompactDocNorms.from_dict({0: 1.5, 2: 2.25}, total_docs=3)
+        engine = MockEngine(
+            index={"python": CompactPostings.from_dict({0: 1, 2: 2})},
+            doc_lengths=CompactDocLengths.from_dict({0: 10, 1: 5, 2: 20}, total_docs=3),
+            total_docs=3,
+            doc_norms=norms,
+        )
+        save_yny(str(temp_yny_file), engine)
+
+        with open_yny(str(temp_yny_file)) as handle:
+            assert isinstance(handle.doc_norms, MmapDocNorms)
+            assert len(handle.doc_norms) == 3
+            assert bool(handle.doc_norms) is True
+            assert handle.doc_norms[0] == 1.5
+            assert handle.doc_norms.get(1) == 0.0
+            assert handle.doc_norms.get(2) == 2.25
+            assert handle.doc_norms.get(99, -1.0) == -1.0
+            assert handle.doc_norms.get(-1, -2.0) == -2.0
+            assert 0 in handle.doc_norms
+            assert 3 not in handle.doc_norms
+            assert True not in handle.doc_norms
+            assert list(handle.doc_norms.keys()) == [0, 1, 2]
+            assert list(handle.doc_norms.values()) == [1.5, 0.0, 2.25]
+            assert list(handle.doc_norms.items()) == [(0, 1.5), (1, 0.0), (2, 2.25)]
+            assert handle.doc_norms.to_dict() == {0: 1.5, 1: 0.0, 2: 2.25}
+            assert "size=3" in repr(handle.doc_norms)
+            with pytest.raises(TypeError, match="read-only"):
+                handle.doc_norms[0] = 9.0
+
+    def test_buffer_protocol_and_clean_close(self, temp_yny_file):
+        norms = CompactDocNorms.from_dict({0: 0.75, 1: 1.25}, total_docs=2)
+        engine = MockEngine(
+            index={"python": CompactPostings.from_dict({0: 1, 1: 1})},
+            doc_lengths=CompactDocLengths.from_dict({0: 4, 1: 6}, total_docs=2),
+            total_docs=2,
+            id_type="str",
+            id_map={0: "a", 1: "bb"},  # unaligned total string length (3 bytes)
+            doc_norms=norms,
+        )
+        save_yny(str(temp_yny_file), engine)
+
+        handle = open_yny(str(temp_yny_file))
+        with memoryview(handle.doc_norms) as mv:
+            assert mv.format == "d"
+            assert mv.itemsize == 8
+            assert mv.readonly is True
+            assert list(mv) == [0.75, 1.25]
+        # Internal view remains usable after caller releases its sub-view
+        assert handle.doc_norms[1] == 1.25
+        handle.close()
+        assert handle.doc_norms is None
+        assert handle._mm is None
+
+    def test_core_engine_yny_roundtrip_parity(self, temp_yny_file):
+        corpus = {
+            "d_alpha": "python search index engine python",
+            "d_beta": "search query ranking vector",
+            "d_gamma": "rust memory zero copy buffer",
+        }
+        engine = CoreEngine(preprocessor=WordTokenizer())
+        engine.build_index(corpus)
+        assert isinstance(engine.doc_norms, CompactDocNorms)
+
+        engine.save_binary(str(temp_yny_file))
+        reloaded = CoreEngine(preprocessor=WordTokenizer())
+        reloaded.load_mmap(str(temp_yny_file))
+        try:
+            assert isinstance(reloaded.doc_norms, MmapDocNorms)
+            for query in ("python", "search ranking", "python python search"):
+                expected = engine.search(query, top_k=5)
+                actual = reloaded.search(query, top_k=5)
+                assert [d for d, _ in actual] == [d for d, _ in expected]
+                for (_, e_score), (_, a_score) in zip(expected, actual):
+                    assert a_score == pytest.approx(e_score, rel=1e-12, abs=1e-12)
+        finally:
+            reloaded.close_mmap()
