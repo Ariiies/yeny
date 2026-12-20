@@ -31,7 +31,9 @@ def build_index(tokenized_corpus: List[List[str]]) -> Dict[str, CompactPostings]
         frequency: dict[str, array.array] = defaultdict(lambda: array.array("I"))
 
         for doc_id, tokens in enumerate(tokenized_corpus):
-            for word, freq in Counter(tokens).items(): docs[word].append(doc_id), frequency[word].append(freq)
+            for word, freq in Counter(tokens).items():
+                docs[word].append(doc_id)
+                frequency[word].append(freq)
 
         return {word: CompactPostings(docs[word], frequency[word]) for word in docs}
 
