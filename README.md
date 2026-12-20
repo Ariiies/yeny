@@ -45,7 +45,7 @@ It follows a progressive-power philosophy:
 ## Features
 
 - Pure Python engines (`core`, `lite`, and `count`)
-- Built-in NLP preprocessors and tokenizers
+- Built-in NLP preprocessors and tokenizers (100% pure Python with zero mandatory dependencies; optional Rust-accelerated `yeny_native` tokenizers with transparent fallback)
 - Ranked retrieval with structured response models
 - **Binary persistence (`.yny`)** — memory-mapped index files for near-zero RAM loading, plus lightweight SQLite metadata (WAL mode). Persistence is **automatic** — `from_dict()`, `from_list()`, and `from_table()` all save without calling `.save()`.
 - **Direct DB ingestion** — read from SQLite, MySQL, or PostgreSQL tables without polluting your database (read-only adapters, zero `yeny_*` tables on your DB)
@@ -84,6 +84,22 @@ git clone https://github.com/Ariiies/yeny.git
 cd yeny
 pip install .
 ```
+
+### Optional Rust Accelerator
+
+Install the optional `yeny_native` Rust tokenizers from PyPI:
+
+```bash
+pip install yeny[rust]
+```
+
+Or build from source (requires the Rust toolchain and `maturin`):
+
+```bash
+maturin develop --release -m rust/Cargo.toml
+```
+
+If `yeny_native` is not installed (or if `YENY_DISABLE_NATIVE=1` is set), Yeny transparently falls back to pure-Python tokenizers.
 
 ## Quick Start
 
@@ -203,7 +219,7 @@ Documents → Preprocessors → Engine → Storage
 - `yeny.storage.DatabaseReader`: **read-only** adapter for ingesting from your DB without creating any `yeny_*` tables
 - `yeny.worker`: async/periodic reindex worker (zero-downtime)
 - `yeny.health`: system and index health reporting
-- `yeny.utils`: NLP, indexing helpers, math, serialization, mmap helpers
+- `yeny.utils`: NLP (pure-Python tokenizers with optional `yeny_native` Rust acceleration and transparent fallback), indexing helpers, math, serialization, mmap helpers
 
 ## Why Yeny?
 
@@ -252,9 +268,13 @@ Yeny includes a deterministic local suite for comparing `CoreEngine`,
 
 ```bash
 python -m benchmarks run --profile tiny
+
+# Deterministic A/B comparison: pure Python vs. Rust native tokenizers
+python -m benchmarks run --profile medium --no-native
+python -m benchmarks run --profile medium --native
 ```
 
-It measures index construction, public search latency, JSON/SQLite
+By default, benchmarks auto-detect `yeny_native` (respecting `YENY_DISABLE_NATIVE`); `--native` fails fast if `yeny_native` is not installed. It measures index construction, public search latency, JSON/SQLite
 persistence, `.yny` serialization and `mmap` loading, artifact size, and
 available RSS memory. Results are saved as timestamped JSON so runs can be
 validated and compared without overwriting previous data.
@@ -309,7 +329,7 @@ Development moves step by step—prioritizing pure-Python ergonomics first, whil
 
 | Component | Status | Description |
 |---|---|---|
-| **Rust Core & Tokenizers** | 🦀 In Progress | Gradual integration of optional Rust bindings (via PyO3) developed in parallel to accelerate tokenization, inverted index construction, and scoring kernels while keeping the pure-Python fallback intact. |
+| **Rust Core & Tokenizers** | 🦀 In Progress | Optional Rust tokenizers (`yeny_native` via PyO3 + Maturin in `rust/`) with transparent pure-Python fallback and `YENY_DISABLE_NATIVE` override are implemented. Inverted index construction and scoring kernels remain in progress. |
 
 ### Tentative / Future Exploration
 

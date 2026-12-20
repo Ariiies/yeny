@@ -45,7 +45,7 @@ Sigue una filosofía de potencia progresiva:
 ## Características
 
 - Motores en Python puro (`core`, `lite` y `count`)
-- Preprocesadores y tokenizadores NLP integrados
+- Preprocesadores y tokenizadores NLP integrados (100% Python puro con cero dependencias obligatorias; tokenizadores opcionales acelerados en Rust `yeny_native` con fallback transparente)
 - Recuperación con ranking y modelos de respuesta estructurados
 - **Persistencia binaria (`.yny`)** — archivos de índice mapeados en memoria para carga con RAM casi cero, más metadatos ligeros en SQLite (modo WAL). La persistencia es **automática** — `from_dict()`, `from_list()` y `from_table()` guardan sin necesidad de llamar a `.save()`.
 - **Ingesta directa desde BD** — lee desde tablas SQLite, MySQL o PostgreSQL sin contaminar tu base de datos (adaptadores de solo lectura, cero tablas `yeny_*` en tu BD)
@@ -84,6 +84,22 @@ git clone https://github.com/Ariiies/yeny.git
 cd yeny
 pip install .
 ```
+
+### Acelerador Opcional en Rust
+
+Instala los tokenizadores opcionales en Rust (`yeny_native`) desde PyPI:
+
+```bash
+pip install yeny[rust]
+```
+
+O compílalos desde el código fuente (requiere el toolchain de Rust y `maturin`):
+
+```bash
+maturin develop --release -m rust/Cargo.toml
+```
+
+Si `yeny_native` no está instalado (o si `YENY_DISABLE_NATIVE=1` está configurada), Yeny utiliza de forma transparente los tokenizadores en Python puro.
 
 ## Inicio Rápido
 
@@ -203,7 +219,7 @@ Documentos → Preprocesadores → Motor → Almacenamiento
 - `yeny.storage.DatabaseReader`: adaptador de **solo lectura** para ingestar desde tu BD sin crear tablas `yeny_*`
 - `yeny.worker`: worker asíncrono/periódico de reindexación (cero tiempo de inactividad)
 - `yeny.health`: reportes de salud del sistema e índices
-- `yeny.utils`: NLP, helpers de indexación, matemáticas, serialización, helpers de mmap
+- `yeny.utils`: NLP (tokenizadores en Python puro con aceleración opcional en Rust `yeny_native` y fallback transparente), helpers de indexación, matemáticas, serialización, helpers de mmap
 
 ## ¿Por qué Yeny?
 
@@ -252,9 +268,13 @@ Yeny incluye una suite determinista local para comparar `CoreEngine`,
 
 ```bash
 python -m benchmarks run --profile tiny
+
+# Comparación A/B determinista: Python puro vs. tokenizadores nativos en Rust
+python -m benchmarks run --profile medium --no-native
+python -m benchmarks run --profile medium --native
 ```
 
-Mide construcción de índices, latencia de búsqueda pública, persistencia
+Por defecto, los benchmarks autodetectan `yeny_native` (respetando `YENY_DISABLE_NATIVE`); `--native` falla rápido si `yeny_native` no está instalado. Mide construcción de índices, latencia de búsqueda pública, persistencia
 JSON/SQLite, serialización `.yny` y carga por `mmap`, tamaño de artefactos
 y memoria RSS disponible. Los resultados se guardan como JSON con marca
 temporal para que las ejecuciones puedan validarse y compararse sin
@@ -298,7 +318,7 @@ El desarrollo avanza paso a paso—priorizando la ergonomía en Python puro prim
 
 | Componente | Estado | Descripción |
 |---|---|---|
-| **Rust Core & Tokenizers** | 🦀 En Progreso | Integración gradual de bindings opcionales en Rust (vía PyO3) desarrollados en paralelo para acelerar tokenización, construcción de índices invertidos y kernels de scoring, manteniendo intacto el fallback en Python puro. |
+| **Rust Core & Tokenizers** | 🦀 En Progreso | Los tokenizadores opcionales en Rust (`yeny_native` vía PyO3 + Maturin en `rust/`) con fallback transparente a Python puro y la variable `YENY_DISABLE_NATIVE` ya están implementados. La construcción de índices invertidos y los kernels de scoring siguen en progreso. |
 
 ### Tentativo / Exploración Futura
 
