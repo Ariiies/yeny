@@ -1,10 +1,39 @@
+from abc import ABC, abstractmethod
+from collections.abc import Iterable
 import re
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from ... import _native
 
 
-class PySimpleTokenizer:
+def _validate_batch_input(texts: Iterable[str]) -> Iterable[str]:
+    if isinstance(texts, str):
+        raise TypeError("expected a sequence of strings, got str")
+    return texts
+
+
+@runtime_checkable
+class Tokenizer(Protocol):
+    """Structural contract for single-document and batch tokenizers."""
+
+    def __call__(self, text: str) -> list[str]: ...
+
+    def tokenize_batch(self, texts: Iterable[str]) -> list[list[str]]: ...
+
+
+class BaseTokenizer(ABC):
+    """Abstract base class providing default validated `tokenize_batch` behavior."""
+
+    @abstractmethod
+    def __call__(self, text: str) -> list[str]:
+        """Split *text* into a list of tokens."""
+
+    def tokenize_batch(self, texts: Iterable[str]) -> list[list[str]]:
+        seq = _validate_batch_input(texts)
+        return [self(text) for text in seq]
+
+
+class PySimpleTokenizer(BaseTokenizer):
     """Simple tokenizer: splits by whitespace."""
     def _native_spec(self) -> tuple[str, int | None] | None:
         if type(self).__call__ is not PySimpleTokenizer.__call__:
@@ -14,8 +43,14 @@ class PySimpleTokenizer:
     def __call__(self, text: str) -> list[str]:
         return text.split()
 
+    def tokenize_batch(self, texts: Iterable[str]) -> list[list[str]]:
+        seq = _validate_batch_input(texts)
+        if type(self).__call__ is PySimpleTokenizer.__call__:
+            return [text.split() for text in seq]
+        return [self(text) for text in seq]
 
-class PyWordTokenizer:
+
+class PyWordTokenizer(BaseTokenizer):
     """Word tokenizer: extracts lowercase Spanish/ASCII words, ignoring numbers."""
     def _native_spec(self) -> tuple[str, int | None] | None:
         if type(self).__call__ is not PyWordTokenizer.__call__:
@@ -26,7 +61,7 @@ class PyWordTokenizer:
         return re.findall(r"\b[a-záéíóúüñ]+\b", text.lower())
 
 
-class PyNgramTokenizer:
+class PyNgramTokenizer(BaseTokenizer):
     """Word n-gram tokenizer over whitespace-delimited tokens."""
     def __init__(self, n: int = 2):
         if n <= 0:
@@ -48,7 +83,7 @@ class PyNgramTokenizer:
         return [" ".join(words[i : i + self.n]) for i in range(len(words) - self.n + 1)]
 
 
-class PyCharNgramTokenizer:
+class PyCharNgramTokenizer(BaseTokenizer):
     """Lowercased sliding-window character n-gram tokenizer."""
 
     def __init__(self, n: int = 3):
