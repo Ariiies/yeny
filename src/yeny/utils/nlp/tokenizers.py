@@ -1,6 +1,7 @@
-import os
 import re
 from typing import Any
+
+from ... import _native
 
 
 class PySimpleTokenizer:
@@ -49,36 +50,21 @@ class PyCharNgramTokenizer:
         return [text[i : i + self.n].lower() for i in range(len(text) - (self.n - 1))]
 
 
-_DISABLE_NATIVE = os.environ.get("YENY_DISABLE_NATIVE", "").lower() in (
-    "1",
-    "true",
-    "yes",
-)
+_native.refresh()
 
 SimpleTokenizer: Any
 WordTokenizer: Any
 NgramTokenizer: Any
 CharNgramTokenizer: Any
-USING_NATIVE_TOKENIZERS: bool
+USING_NATIVE_TOKENIZERS: bool = _native.USING_NATIVE_TOKENIZERS
 
-if not _DISABLE_NATIVE:
-    try:
-        import yeny_native as _yeny_native
-
-        SimpleTokenizer = _yeny_native.SimpleTokenizer
-        WordTokenizer = _yeny_native.WordTokenizer
-        NgramTokenizer = _yeny_native.NgramTokenizer
-        CharNgramTokenizer = _yeny_native.CharNgramTokenizer
-        USING_NATIVE_TOKENIZERS = True
-    except ImportError:
-        SimpleTokenizer = PySimpleTokenizer
-        WordTokenizer = PyWordTokenizer
-        NgramTokenizer = PyNgramTokenizer
-        CharNgramTokenizer = PyCharNgramTokenizer
-        USING_NATIVE_TOKENIZERS = False
+if USING_NATIVE_TOKENIZERS and _native.native_module is not None:
+    SimpleTokenizer = _native.native_module.SimpleTokenizer
+    WordTokenizer = _native.native_module.WordTokenizer
+    NgramTokenizer = _native.native_module.NgramTokenizer
+    CharNgramTokenizer = _native.native_module.CharNgramTokenizer
 else:
     SimpleTokenizer = PySimpleTokenizer
     WordTokenizer = PyWordTokenizer
     NgramTokenizer = PyNgramTokenizer
     CharNgramTokenizer = PyCharNgramTokenizer
-    USING_NATIVE_TOKENIZERS = False
