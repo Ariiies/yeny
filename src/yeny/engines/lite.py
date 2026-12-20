@@ -1,3 +1,4 @@
+import heapq
 from typing import Any, Callable, List, Dict, Tuple, Optional, Union
 from .base import BaseEngine, DocId
 
@@ -92,61 +93,124 @@ class LiteEngine(BaseEngine):
         del tokenized, raw_doc_lengths
 
     def search(self, query: Union[str, List[str]], top_k: int = 10) -> List[Tuple[DocId, float]]:
-        """
-        Finds documents matching the query using normalized term frequency.
-
-        For each candidate document, the score is the sum of
-        (term_count / doc_length) for every query term found in it.
-        """
-        # Preprocess query if it is a raw string
+        """Rank documents by normalized term frequency using linear TAAT."""
         if isinstance(query, str):
             query = self.preprocessor(query)
             if isinstance(query, str):
                 query = SimpleTokenizer()(query)
 
-        if not query or not self.index:
+        if (top_k is not None and top_k <= 0) or not query or not self.index:
             return []
 
-        # 1. Find candidate documents (only those sharing at least one token).
-        #    Pre-fetch postings objects for query tokens: avoids re-creating
-        #    MmapPostings in LazyIndex for every (doc_id, token) pair.
-        _postings: Dict[str, Any] = {}
-        candidate_ids: set = set()
+        # 1. Aggregate duplicate query terms and fetch each postings list once
+        term_weights: Dict[str, int] = {}
         for token in query:
-            if token in self.index:
-                p = self.index[token]
-                _postings[token] = p
-                candidate_ids.update(p.keys())
+            term_weights[token] = term_weights.get(token, 0) + 1
 
-        if not candidate_ids:
+        index_get = self.index.get
+        term_postings: List[Tuple[Any, int]] = []
+        for token, weight in term_weights.items():
+            postings = index_get(token)
+            if postings is not None and len(postings) > 0:
+                term_postings.append((postings, weight))
+
+        if not term_postings:
             return []
 
-        # 2. Score each candidate: Σ tf(t,d) / |d|
-        #    Uses CompactPostings.get() — O(log n) binary search per lookup,
-        #    but ~12× less RAM and better cache locality than dict.
-        _EMPTY = CompactPostings.from_dict({})
-        scores: Dict[int, float] = {}
-        for doc_id in candidate_ids:
-            doc_len = self.doc_lengths.get(doc_id, 0)
-            if doc_len == 0:
-                continue
+        # 2. Extract contiguous doc_lengths buffer for O(1) inner-loop reads
+        dl_buf = getattr(self.doc_lengths, "_data", None)
+        if dl_buf is None:
+            dl_buf = getattr(self.doc_lengths, "_view", None)
 
-            score = 0.0
-            for token in query:
-                tf = _postings.get(token, _EMPTY).get(doc_id, 0)
-                score += tf / doc_len
+        use_fast_dl = False
+        if dl_buf is not None:
+            dl_len = len(dl_buf)
+            use_fast_dl = True
+            for postings, _ in term_postings:
+                ids = getattr(postings, "_doc_ids", None)
+                if ids is None:
+                    ids = getattr(postings, "_ids_view", None)
+                if ids is None or ids[0] < 0 or ids[-1] >= dl_len:
+                    use_fast_dl = False
+                    break
 
-            if score > 0:
-                scores[doc_id] = score
+        # 3. Linear Term-at-a-Time scoring + bounded heapq.nlargest selection
+        if len(term_postings) == 1:
+            postings, weight = term_postings[0]
+            if use_fast_dl:
+                if weight == 1:
+                    scored_iter = (
+                        (freq / dl, -doc_id)
+                        for doc_id, freq in postings.items()
+                        if freq > 0 and (dl := dl_buf[doc_id]) > 0
+                    )
+                else:
+                    scored_iter = (
+                        ((freq * weight) / dl, -doc_id)
+                        for doc_id, freq in postings.items()
+                        if freq > 0 and (dl := dl_buf[doc_id]) > 0
+                    )
+            else:
+                dl_get = self.doc_lengths.get
+                scored_iter = (
+                    ((freq * weight) / dl, -doc_id)
+                    for doc_id, freq in postings.items()
+                    if freq > 0 and (dl := dl_get(doc_id, 0)) > 0
+                )
+            candidate_count = len(postings)
+        else:
+            first_postings, first_weight = term_postings[0]
+            if first_weight == 1:
+                accum: Dict[int, int] = {
+                    doc_id: freq
+                    for doc_id, freq in first_postings.items()
+                    if freq > 0
+                }
+            else:
+                accum = {
+                    doc_id: freq * first_weight
+                    for doc_id, freq in first_postings.items()
+                    if freq > 0
+                }
+            accum_get = accum.get
+            for postings, weight in term_postings[1:]:
+                if weight == 1:
+                    for doc_id, freq in postings.items():
+                        if freq > 0:
+                            accum[doc_id] = accum_get(doc_id, 0) + freq
+                else:
+                    for doc_id, freq in postings.items():
+                        if freq > 0:
+                            accum[doc_id] = accum_get(doc_id, 0) + freq * weight
 
-        # 3. Sort and limit
-        internal_results = sort_results(scores, limit=top_k)
+            if not accum:
+                return []
 
-        # 4. Map internal indices back to original document IDs.
-        # Deleted docs are tombstoned as None and must be skipped.
+            if use_fast_dl:
+                scored_iter = (
+                    (raw_tf / dl, -doc_id)
+                    for doc_id, raw_tf in accum.items()
+                    if raw_tf > 0 and (dl := dl_buf[doc_id]) > 0
+                )
+            else:
+                dl_get = self.doc_lengths.get
+                scored_iter = (
+                    (raw_tf / dl, -doc_id)
+                    for doc_id, raw_tf in accum.items()
+                    if raw_tf > 0 and (dl := dl_get(doc_id, 0)) > 0
+                )
+            candidate_count = len(accum)
+
+        if top_k is not None and top_k < candidate_count:
+            top = heapq.nlargest(top_k, scored_iter)
+        else:
+            top = sorted(scored_iter, reverse=True)
+
+        # 4. Map internal indices back to original IDs (skip tombstones)
+        id_get = self.id_map.get
         mapped: List[Tuple[DocId, float]] = []
-        for doc_id, score in internal_results:
-            ext_id = self.id_map.get(doc_id)
+        for score, neg_doc_id in top:
+            ext_id = id_get(-neg_doc_id)
             if ext_id is None:
                 continue
             mapped.append((ext_id, score))

@@ -265,7 +265,7 @@ class ShardManager:
         ``id_map`` are counted.
         """
         from ..utils.mmap_storage import (
-            MmapPostings, MmapDocLengths, MmapIdMap, LazyIndex,
+            MmapPostings, MmapDocLengths, MmapDocNorms, MmapIdMap, LazyIndex,
         )
 
         total = 0
@@ -323,9 +323,16 @@ class ShardManager:
 
         # -- doc_norms (CoreEngine) --
         norms = getattr(engine, "doc_norms", None)
-        if norms and isinstance(norms, dict):
-            # dict overhead + one int key + one float value per entry
-            total += _sizeof(norms) + len(norms) * (28 + 24)
+        if norms is not None:
+            if isinstance(norms, MmapDocNorms):
+                total += 64  # shell only — data is mmap'd
+            else:
+                data = getattr(norms, "_data", None)  # CompactDocNorms
+                if data is not None:
+                    total += _sizeof(data)
+                elif isinstance(norms, dict) and norms:
+                    # dict overhead + one int key + one float value per entry
+                    total += _sizeof(norms) + len(norms) * (28 + 24)
 
         return total
 

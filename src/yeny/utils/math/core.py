@@ -6,6 +6,7 @@ Optimized pure Python implementations for:
 - Sparse vector operations (dicts)
 - Similarity calculations
 """
+import heapq
 from math import sqrt
 from typing import Iterator, Any
 
@@ -119,6 +120,17 @@ def sparse_cosine_similarity(sparse_a: dict[Any, float], sparse_b: dict[Any, flo
     return dot / (norm_a * norm_b)
 
 # Helper function to sort search results
-def sort_results(scores: dict[int, float], limit: int = 10) -> list[tuple[int, float]]:
-    """Sorts search results by score descending. Returns [(doc_id, score), ...]"""
-    return sorted(scores.items(), key=lambda x: x[1], reverse=True)[:limit]
+def sort_results(
+    scores: dict[int, float],
+    limit: int | None = 10,
+) -> list[tuple[int, float]]:
+    """Return top-k `(doc_id, score)` pairs ordered by `(-score, doc_id)`."""
+    if not scores or (limit is not None and limit <= 0):
+        return []
+    if limit is not None and limit < len(scores):
+        top = heapq.nlargest(
+            limit,
+            ((score, -doc_id) for doc_id, score in scores.items()),
+        )
+        return [(-neg_id, score) for score, neg_id in top]
+    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
