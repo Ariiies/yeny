@@ -13,9 +13,10 @@ from ..utils.compact import (
     thaw_index,
     freeze_doc_lengths,
 )
+from .. import _native
 from ..utils.mmap_storage import (
     save_yny, open_yny, YnyHandle,
-    MmapIdMap, MmapDocLengths, LazyIndex,
+    MmapIdMap, MmapDocLengths, MmapPostings, LazyIndex,
 )
 from ..utils.parallel import parallel_preprocess
 from ..exceptions import YenyEmptyCorpusError
@@ -117,10 +118,58 @@ class LiteEngine(BaseEngine):
         if not term_postings:
             return []
 
-        # 2. Extract contiguous doc_lengths buffer for O(1) inner-loop reads
-        dl_buf = getattr(self.doc_lengths, "_data", None)
-        if dl_buf is None:
-            dl_buf = getattr(self.doc_lengths, "_view", None)
+        # 2. Extract contiguous doc_lengths buffer for native or fast Python reads
+        dl_obj = self.doc_lengths
+        dl_type = type(dl_obj)
+        dl_buf = None
+        is_native_dl = False
+        if dl_type is CompactDocLengths:
+            dl_buf = dl_obj._data
+            is_native_dl = True
+        elif dl_type is MmapDocLengths:
+            dl_buf = dl_obj._view
+            is_native_dl = True
+        else:
+            dl_buf = getattr(dl_obj, "_data", None)
+            if dl_buf is None:
+                dl_buf = getattr(dl_obj, "_view", None)
+
+        native_mod = _native.native_module
+        if is_native_dl and _native.USING_NATIVE_SCORING and native_mod is not None and dl_buf is not None:
+            total_docs = self.total_docs
+            limit = total_docs if total_docs < len(dl_buf) else len(dl_buf)
+            if limit > 0:
+                native_postings: List[Tuple[Any, Any]] = []
+                native_weights: List[float] = []
+                can_native = True
+                for postings, weight in term_postings:
+                    p_type = type(postings)
+                    if p_type is CompactPostings:
+                        ids_buf = postings._doc_ids
+                        frq_buf = postings._freqs
+                    elif p_type is MmapPostings:
+                        ids_buf = postings._ids_view
+                        frq_buf = postings._frq_view
+                    else:
+                        can_native = False
+                        break
+                    if ids_buf[0] < 0 or ids_buf[-1] >= limit:
+                        can_native = False
+                        break
+                    native_postings.append((ids_buf, frq_buf))
+                    native_weights.append(float(weight))
+                if can_native:
+                    ranked = native_mod.score_lite_taat(
+                        native_postings, native_weights, dl_buf, total_docs, top_k
+                    )
+                    id_get = self.id_map.get
+                    mapped: List[Tuple[DocId, float]] = []
+                    for doc_id, score in ranked:
+                        ext_id = id_get(doc_id)
+                        if ext_id is None:
+                            continue
+                        mapped.append((ext_id, score))
+                    return mapped
 
         use_fast_dl = False
         if dl_buf is not None:

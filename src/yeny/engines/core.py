@@ -22,6 +22,7 @@ from ..utils.mmap_storage import (
     save_yny, open_yny, YnyHandle,
     MmapIdMap, MmapDocLengths, MmapDocNorms, LazyIndex, MmapPostings,
 )
+from .. import _native
 from ..utils.parallel import parallel_preprocess
 from ..exceptions import YenyEmptyCorpusError
 
@@ -169,13 +170,83 @@ class CoreEngine(BaseEngine):
         query_norm = sqrt(query_norm_sq)
         term_postings = [(p, w / query_norm) for p, w in raw_terms]
 
-        # 2. Extract contiguous buffers for O(1) unchecked inner-loop reads
-        dl_buf = getattr(self.doc_lengths, "_data", None)
-        if dl_buf is None:
-            dl_buf = getattr(self.doc_lengths, "_view", None)
-        norms_buf = getattr(self.doc_norms, "_data", None)
-        if norms_buf is None:
-            norms_buf = getattr(self.doc_norms, "_view", None)
+        # 2. Extract contiguous buffers for native or O(1) unchecked inner-loop reads
+        dl_obj = self.doc_lengths
+        dl_type = type(dl_obj)
+        is_native_dl = False
+        if dl_type is CompactDocLengths:
+            dl_buf = dl_obj._data
+            is_native_dl = True
+        elif dl_type is MmapDocLengths:
+            dl_buf = dl_obj._view
+            is_native_dl = True
+        else:
+            dl_buf = getattr(dl_obj, "_data", None)
+            if dl_buf is None:
+                dl_buf = getattr(dl_obj, "_view", None)
+
+        norms_obj = self.doc_norms
+        norms_type = type(norms_obj)
+        is_native_norms = False
+        if norms_type is CompactDocNorms:
+            norms_buf = norms_obj._data
+            is_native_norms = True
+        elif norms_type is MmapDocNorms:
+            norms_buf = norms_obj._view
+            is_native_norms = True
+        else:
+            norms_buf = getattr(norms_obj, "_data", None)
+            if norms_buf is None:
+                norms_buf = getattr(norms_obj, "_view", None)
+
+        native_mod = _native.native_module
+        if (
+            is_native_dl
+            and is_native_norms
+            and _native.USING_NATIVE_SCORING
+            and native_mod is not None
+            and dl_buf is not None
+            and norms_buf is not None
+        ):
+            total_docs = self.total_docs
+            limit = min(total_docs, len(dl_buf), len(norms_buf))
+            if limit > 0:
+                native_postings: List[Tuple[Any, Any]] = []
+                native_weights: List[float] = []
+                can_native = True
+                for postings, weight in term_postings:
+                    p_type = type(postings)
+                    if p_type is CompactPostings:
+                        ids_buf = postings._doc_ids
+                        frq_buf = postings._freqs
+                    elif p_type is MmapPostings:
+                        ids_buf = postings._ids_view
+                        frq_buf = postings._frq_view
+                    else:
+                        can_native = False
+                        break
+                    if ids_buf[0] < 0 or ids_buf[-1] >= limit:
+                        can_native = False
+                        break
+                    native_postings.append((ids_buf, frq_buf))
+                    native_weights.append(weight)
+                if can_native:
+                    ranked = native_mod.score_core_taat(
+                        native_postings,
+                        native_weights,
+                        dl_buf,
+                        norms_buf,
+                        total_docs,
+                        top_k,
+                    )
+                    id_get = self.id_map.get
+                    mapped: List[Tuple[DocId, float]] = []
+                    for doc_id, score in ranked:
+                        ext_id = id_get(doc_id)
+                        if ext_id is None:
+                            continue
+                        mapped.append((ext_id, score))
+                    return mapped
 
         use_fast_buf = False
         if dl_buf is not None and norms_buf is not None:

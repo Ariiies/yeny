@@ -3,6 +3,7 @@ from __future__ import annotations
 import heapq
 from typing import Any, Callable
 
+from .. import _native
 from ..exceptions import YenyEmptyCorpusError
 from ..utils.compact import (
     CompactDocLengths,
@@ -96,6 +97,54 @@ class CountEngine(BaseEngine):
             return []
 
         id_get = self.id_map.get
+        native_mod = _native.native_module
+        if _native.USING_NATIVE_SCORING and native_mod is not None:
+            native_postings: list[tuple[Any, Any]] = []
+            native_weights: list[float] = []
+            total_docs = self.total_docs
+            can_native = total_docs > 0
+            if can_native:
+                for postings, weight in term_postings:
+                    if type(postings) is CompactPostings:
+                        ids_buf = postings._doc_ids
+                        frq_buf = postings._freqs
+                    elif type(postings) is MmapPostings:
+                        ids_buf = postings._ids_view
+                        frq_buf = postings._frq_view
+                    else:
+                        can_native = False
+                        break
+                    if ids_buf[0] < 0 or ids_buf[-1] >= total_docs:
+                        can_native = False
+                        break
+                    native_postings.append((ids_buf, frq_buf))
+                    native_weights.append(float(weight))
+            if can_native:
+                ranked = native_mod.score_count_taat(
+                    native_postings, native_weights, total_docs, top_k
+                )
+                mapped: list[tuple[DocId, float]] = []
+                for doc_id, score in ranked:
+                    ext_id = id_get(doc_id)
+                    if ext_id is None:
+                        continue
+                    mapped.append((ext_id, score))
+                    if len(mapped) >= top_k:
+                        return mapped
+                if len(mapped) < top_k and len(ranked) == top_k:
+                    ranked_full = native_mod.score_count_taat(
+                        native_postings, native_weights, total_docs, None
+                    )
+                    mapped = []
+                    for doc_id, score in ranked_full:
+                        ext_id = id_get(doc_id)
+                        if ext_id is None:
+                            continue
+                        mapped.append((ext_id, score))
+                        if len(mapped) >= top_k:
+                            break
+                return mapped
+
         if len(term_postings) == 1:
             postings, weight = term_postings[0]
             candidate_count = len(postings)
