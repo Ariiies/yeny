@@ -7,7 +7,10 @@ use crate::tokenizers::{
 
 const FX_SEED: u64 = 0x517c_c1b7_2722_0a95;
 
-/// Fast non-cryptographic hasher avoiding SipHash overhead without extra dependencies.
+/// Deterministic, non-cryptographic hasher chosen to avoid SipHash overhead without adding
+/// external crate dependencies.
+///
+/// Not HashDoS-resistant against adversarial untrusted inputs.
 #[derive(Default)]
 struct FxHasher {
     hash: u64,
@@ -58,7 +61,7 @@ type FxHashMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;
 
 /// Built-in tokenizer configurations supported by the fused index builder.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum TokenizerSpec {
+pub(crate) enum TokenizerSpec {
     Simple,
     Word,
     Ngram(usize),
@@ -67,23 +70,22 @@ pub enum TokenizerSpec {
 
 /// Sorted parallel postings arrays for a single vocabulary term.
 #[derive(Debug, PartialEq)]
-pub struct TermPostings {
-    pub doc_ids: Vec<i32>,
-    pub freqs: Vec<u32>,
+pub(crate) struct TermPostings {
+    pub(crate) doc_ids: Vec<i32>,
+    pub(crate) freqs: Vec<u32>,
 }
 
 /// Output of the pure-Rust inverted index builder.
 #[derive(Debug, PartialEq)]
-pub struct BuiltIndex {
-    pub terms: Vec<String>,
-    pub postings: Vec<TermPostings>,
-    pub doc_lengths: Vec<u32>,
-    pub doc_norms: Option<Vec<f64>>,
+pub(crate) struct BuiltIndex {
+    pub(crate) terms: Vec<String>,
+    pub(crate) postings: Vec<TermPostings>,
+    pub(crate) doc_lengths: Vec<u32>,
+    pub(crate) doc_norms: Option<Vec<f64>>,
 }
 
 struct IndexAccumulator {
     vocab: FxHashMap<String, usize>,
-    terms: Vec<String>,
     postings: Vec<TermPostings>,
     doc_lengths: Vec<u32>,
 }
@@ -97,7 +99,6 @@ impl IndexAccumulator {
         };
         Self {
             vocab: FxHashMap::with_capacity_and_hasher(cap, BuildHasherDefault::default()),
-            terms: Vec::with_capacity(cap),
             postings: Vec::with_capacity(cap),
             doc_lengths: vec![0; num_docs],
         }
@@ -117,9 +118,7 @@ impl IndexAccumulator {
             return;
         }
         let term_id = self.postings.len();
-        let owned = token.to_owned();
-        self.terms.push(owned.clone());
-        self.vocab.insert(owned, term_id);
+        self.vocab.insert(token.to_owned(), term_id);
         self.postings.push(TermPostings {
             doc_ids: vec![doc_id],
             freqs: vec![1],
@@ -129,11 +128,14 @@ impl IndexAccumulator {
     fn finish(self, compute_norms: bool) -> BuiltIndex {
         let Self {
             vocab,
-            terms,
             postings,
             doc_lengths,
         } = self;
-        drop(vocab);
+
+        let mut terms = vec![String::new(); vocab.len()];
+        for (term, term_id) in vocab {
+            terms[term_id] = term;
+        }
 
         let doc_norms = if compute_norms {
             let total_docs = doc_lengths.len();
@@ -175,7 +177,7 @@ impl IndexAccumulator {
 }
 
 /// Tokenize raw texts and build the inverted index, doc lengths, and optional L2 norms in Rust.
-pub fn build_index_from_texts_kernel<S: AsRef<str>>(
+pub(crate) fn build_index_from_texts_kernel<S: AsRef<str>>(
     texts: &[S],
     spec: TokenizerSpec,
     compute_norms: bool,
@@ -228,11 +230,24 @@ pub fn build_index_from_texts_kernel<S: AsRef<str>>(
 ///
 /// `doc_offsets` has length `num_docs + 1` (or `0` for an empty corpus), and document `i`
 /// spans `tokens[doc_offsets[i]..doc_offsets[i + 1]]`.
-pub fn build_index_from_flat_tokens_kernel<S: AsRef<str>>(
+pub(crate) fn build_index_from_flat_tokens_kernel<S: AsRef<str>>(
     tokens: &[S],
     doc_offsets: &[usize],
     compute_norms: bool,
 ) -> BuiltIndex {
+    debug_assert!(
+        doc_offsets.is_empty() || doc_offsets[0] == 0,
+        "doc_offsets must be empty or start at 0"
+    );
+    debug_assert!(
+        doc_offsets.windows(2).all(|w| w[0] <= w[1]),
+        "doc_offsets must be monotonically non-decreasing"
+    );
+    debug_assert!(
+        doc_offsets.last().copied().unwrap_or(0) <= tokens.len(),
+        "final doc_offset must not exceed tokens.len()"
+    );
+
     let num_docs = doc_offsets.len().saturating_sub(1);
     let mut acc = IndexAccumulator::new(num_docs);
 
@@ -252,7 +267,7 @@ pub fn build_index_from_flat_tokens_kernel<S: AsRef<str>>(
 
 /// Build the inverted index from a slice of pre-tokenized documents.
 #[cfg(test)]
-pub fn build_index_from_tokens_kernel<D: AsRef<[S]>, S: AsRef<str>>(
+pub(crate) fn build_index_from_tokens_kernel<D: AsRef<[S]>, S: AsRef<str>>(
     docs: &[D],
     compute_norms: bool,
 ) -> BuiltIndex {
@@ -401,6 +416,7 @@ mod tests {
         let nested = build_index_from_tokens_kernel(&docs, true);
         let from_flat = build_index_from_flat_tokens_kernel(&flat, &offsets, true);
         assert_eq!(nested, from_flat);
+        assert_eq!(nested.terms, vec!["alpha", "beta", "gamma"]);
         assert_eq!(nested.doc_lengths, vec![3, 0, 2]);
         assert_eq!(to_map(&nested)["alpha"], (&[0][..], &[2][..]));
         assert_eq!(to_map(&nested)["beta"], (&[0, 2][..], &[1, 1][..]));

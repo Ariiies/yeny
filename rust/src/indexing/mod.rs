@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
 use pyo3::types::{PyBytes, PyList, PyString};
 
-pub mod builder;
+pub(crate) mod builder;
 
 use builder::{
     build_index_from_flat_tokens_kernel, build_index_from_texts_kernel, BuiltIndex, TokenizerSpec,
