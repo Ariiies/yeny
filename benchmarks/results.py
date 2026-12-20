@@ -188,6 +188,13 @@ def _validate_configuration(
         raise ValueError("configuration.repetitions must be a positive integer")
     if not isinstance(configuration.get("require_memory"), bool):
         raise ValueError("configuration.require_memory must be a boolean")
+    if "native" in configuration:
+        native = configuration["native"]
+        if native is not None and not isinstance(native, bool):
+            raise ValueError("configuration.native must be a boolean or null")
+    if "native_enabled" in configuration:
+        if not isinstance(configuration["native_enabled"], bool):
+            raise ValueError("configuration.native_enabled must be a boolean")
     return tuple(str(engine) for engine in engines)
 
 

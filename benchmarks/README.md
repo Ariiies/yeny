@@ -1,6 +1,6 @@
 # Yeny benchmarks
 
-Small, deterministic benchmarks for the two public Yeny engines.
+Small, deterministic benchmarks for the three public Yeny engines (`core`, `lite`, and `count`).
 
 For concepts and result interpretation, read the
 [English guide](../docs/en/17-benchmarks.md) or the
@@ -20,6 +20,7 @@ Run one engine or a larger local profile:
 ```bash
 python -m benchmarks run --profile small --engine core
 python -m benchmarks run --profile medium --engine lite
+python -m benchmarks run --profile small --engine count
 python -m benchmarks run --profile large --require-memory
 ```
 
@@ -32,15 +33,47 @@ Available profiles:
 | `medium` | 10,000 | Opt-in |
 | `large` | 100,000 | Opt-in (official scaling limit) |
 
-The default command runs CoreEngine and LiteEngine in separate Python
-processes. Both receive the same generated corpus, query set, and
-`word_tokenizer`, making their measurements comparable. `large` is never part
+The default command (`--engine all`) runs `CoreEngine`, `LiteEngine`, and
+`CountEngine` in separate Python processes (`--engine both` selects `core` and
+`lite`). All three receive the same generated corpus, query set, and
+`WordTokenizer`, making their measurements comparable. `large` is never part
 of the default or smoke run; it must be requested explicitly.
 
 Every profile carries frozen dataset and query SHA-256 hashes in
 `reference_hashes.json`. The build worker regenerates the corpus and compares
 both hashes before measuring anything; a mismatch aborts the run and must be
 investigated, never silenced by editing the reference.
+
+## Native vs. pure-Python tokenizers
+
+Yeny ships pure-Python tokenizers with zero mandatory dependencies and
+optional Rust-accelerated replacements (`yeny_native` via PyO3 + Maturin in
+`rust/`). To build the optional extension locally:
+
+```bash
+maturin develop --release -m rust/Cargo.toml
+```
+
+Use `--native` and `--no-native` for deterministic A/B comparisons from the
+same virtual environment:
+
+```bash
+uv run --no-sync python -m benchmarks run --profile medium --no-native
+uv run --no-sync python -m benchmarks run --profile medium --native
+```
+
+- **Default (neither flag):** auto-detects `yeny_native`, falling back to pure
+  Python if it is unavailable or if `YENY_DISABLE_NATIVE` is set (`1`, `true`,
+  or `yes`, case-insensitive).
+- **`--no-native`:** forces pure Python by setting `YENY_DISABLE_NATIVE=1` in
+  every isolated worker subprocess.
+- **`--native`:** removes `YENY_DISABLE_NATIVE` from worker subprocesses and
+  fails fast (exit code `1`) if `yeny_native` cannot be imported.
+
+The effective backend (`native (Rust)` or `pure-python`) is printed in the CLI
+output (`Tokenizer backend: ...`) and stored in the result JSON under
+`configuration.native` (`true`, `false`, or `null` for auto-detect) and
+`configuration.native_enabled` (`true` or `false`).
 
 ## Current measurements
 
@@ -108,8 +141,9 @@ exit code 3 when no RSS mechanism exists on the host.
 Each result also records machine metadata: Python version/implementation/
 executable, Yeny version, OS fields, CPU model, logical CPUs, total RAM in
 bytes, `psutil` version, usable memory mechanisms, `perf_counter` resolution,
-Git commit/dirty state, UTC timestamps, the full configuration, and the
-dataset/query hashes. Absent capabilities are stored as `null`.
+Git commit/dirty state, UTC timestamps, the full configuration (including
+`native` and `native_enabled`), and the dataset/query hashes. Absent
+capabilities are stored as `null`.
 
 ## Reporting and validation
 

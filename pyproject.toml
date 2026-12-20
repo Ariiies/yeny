@@ -46,6 +46,7 @@ classifiers = [
 alchemy = ["sqlalchemy"]
 mysql = ["sqlalchemy", "pymysql"]
 postgresql = ["sqlalchemy", "psycopg2-binary"]
+rust = ["yeny-native>=0.1.0"]
 benchmark = ["psutil>=5.9"]
 # Dependencies for examples/encrypted_search (MySQL + Fernet + .env loading;
 # psutil only powers the optional --measure-memory flag)

@@ -94,3 +94,8 @@ examples/encrypted_search/yeny_data/
 examples/encrypted_search/lucis_data/
 examples/encrypted_search/output/
 examples/**/__pycache__/
+
+# Rust native extension (tracked), but never Cargo build artifacts
+!rust/
+!rust/**
+rust/target/

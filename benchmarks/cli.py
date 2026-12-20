@@ -86,6 +86,15 @@ def build_parser() -> argparse.ArgumentParser:
             "is available on this host."
         ),
     )
+    run_parser.add_argument(
+        "--native",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Force Rust native tokenizers (--native) or pure Python "
+            "(--no-native). Defaults to auto-detect."
+        ),
+    )
 
     report_parser = subparsers.add_parser(
         "report",
@@ -256,6 +265,7 @@ def _run_command(args: argparse.Namespace) -> int:
         repetitions=args.repetitions,
         output_dir=args.output,
         require_memory=args.require_memory,
+        native=args.native,
     )
 
     try:
@@ -274,6 +284,10 @@ def _run_command(args: argparse.Namespace) -> int:
         return 1
 
     print()
+    native_enabled = result.get("configuration", {}).get("native_enabled")
+    if isinstance(native_enabled, bool):
+        mode = "native (Rust)" if native_enabled else "pure-python"
+        print(f"Tokenizer backend: {mode}")
     print(render_results_table(result))
     print()
     print(f"JSON result: {output_path}")
