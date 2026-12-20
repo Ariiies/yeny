@@ -10,6 +10,7 @@ pub(crate) mod builder;
 use builder::{
     build_index_from_flat_tokens_kernel, build_index_from_texts_kernel, BuiltIndex, TokenizerSpec,
 };
+use crate::tokenizers::extract_py_strings;
 
 /// Marker trait restricting raw byte reinterpretation to padding-free numeric primitives.
 trait NativeBytes: Copy {}
@@ -58,26 +59,6 @@ fn ensure_doc_count(num_docs: usize) -> PyResult<()> {
         )));
     }
     Ok(())
-}
-
-fn extract_py_strings(seq: &Bound<'_, PyAny>) -> PyResult<Vec<PyBackedStr>> {
-    if seq.is_instance_of::<PyString>() {
-        return Err(PyTypeError::new_err(
-            "expected a sequence of strings, got str",
-        ));
-    }
-    if let Ok(list) = seq.cast::<PyList>() {
-        let mut out = Vec::with_capacity(list.len());
-        for item in list.iter() {
-            out.push(item.extract::<PyBackedStr>()?);
-        }
-        return Ok(out);
-    }
-    let mut out = Vec::new();
-    for item in seq.try_iter()? {
-        out.push(item?.extract::<PyBackedStr>()?);
-    }
-    Ok(out)
 }
 
 fn extract_tokenized_docs(docs: &Bound<'_, PyAny>) -> PyResult<(Vec<PyBackedStr>, Vec<usize>)> {

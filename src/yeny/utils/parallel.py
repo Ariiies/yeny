@@ -112,6 +112,14 @@ def _preprocess_doc(doc: str) -> List[str]:
     return result
 
 
+def _is_native_batch_tokenizer(obj: Any) -> bool:
+    """Return True when *obj* is a native yeny_native tokenizer supporting `tokenize_batch`."""
+    return (
+        type(obj).__module__ == "yeny_native"
+        and callable(getattr(obj, "tokenize_batch", None))
+    )
+
+
 def _is_picklable(obj: Any) -> bool:
     """Return ``True`` if *obj* can be pickled (required for IPC)."""
     try:
@@ -168,6 +176,11 @@ def parallel_preprocess(
         List of token lists, one per input document, same order as *texts*.
     """
     n = len(texts)
+    if n == 0:
+        return []
+
+    if _is_native_batch_tokenizer(preprocessor):
+        return preprocessor.tokenize_batch(texts)
 
     if workers is None:
         workers = get_optimal_workers(mode)
