@@ -39,7 +39,11 @@ def prep_texto(texto):
 
 ## Tokenizadores incluidos
 
-Yeny incluye cuatro clases tokenizadoras en `yeny.utils.nlp`:
+Yeny incluye cuatro clases tokenizadoras en `yeny.utils.nlp`. Cuando la
+extensión opcional `yeny_native` está instalada (y `YENY_DISABLE_NATIVE` no
+está activa), estos nombres se enlazan de forma transparente a las
+implementaciones en Rust; las clases `Py*` en Python puro siguen disponibles.
+Consulta [Backend Nativo en Rust](18-backend-rust.md) para más detalles.
 
 ### `SimpleTokenizer()`
 

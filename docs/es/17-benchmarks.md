@@ -91,12 +91,13 @@ Por lo tanto, estos números comparan las tres implementaciones de ranking bajo
 una configuración léxica controlada. No comparan sus valores predeterminados
 nativos ni establecen qué motor produce resultados más relevantes.
 
-## Tokenizadores nativos vs. Python puro
+## Backend nativo vs. Python puro
 
 El núcleo de Yeny sigue siendo 100% Python puro con cero dependencias
 obligatorias. Si compilas la extensión opcional en Rust (`yeny_native` vía
 PyO3 + Maturin en `rust/`), Yeny la utiliza de forma transparente para
-tokenizar:
+tokenización integrada, construcción fusionada de índices invertidos y scoring
+TAAT zero-copy (ver [Backend Nativo en Rust](18-backend-rust.md)):
 
 ```bash
 maturin develop --release -m rust/Cargo.toml
@@ -352,3 +353,4 @@ Para la referencia corta orientada al runner, consulta
 
 - [Pruebas](16-pruebas.md) — Ejecutar la suite de validación del proyecto
 - [Motores de búsqueda](04-motores.md) — Entender los algoritmos Core, Lite y Count
+- [Backend Nativo en Rust](18-backend-rust.md) — Arquitectura opcional `yeny_native`, banderas en runtime y seguridad

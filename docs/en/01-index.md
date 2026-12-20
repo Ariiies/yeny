@@ -27,6 +27,9 @@ pip install yeny[mysql]
 
 # PostgreSQL
 pip install yeny[postgresql]
+
+# Optional Rust native backend (yeny_native)
+pip install yeny[rust]
 ```
 
 ## Quick example
@@ -97,6 +100,7 @@ SearchResponse(
 - [API Reference](15-api-reference.md) — Comprehensive reference of all functions
 - [Tests](16-tests.md) — System tests and unit tests
 - [Benchmarks](17-benchmarks.md) — Profiles, metrics, commands and limitations
+- [Rust Native Backend](18-rust-backend.md) — Optional PyO3 accelerator (tokenizers, fused indexing, TAAT scoring)
 
 ---
 

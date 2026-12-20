@@ -9,7 +9,7 @@ This document provides a concise, technical reference for engineers and AI agent
 Yeny is a modular full-text search toolkit built around a **progressive-power philosophy**:
 - **Zero-Dependency Core:** Core indexing, search algorithms, NLP tokenizers, and binary memory-mapped persistence run on pure Python 3.10+ using only standard-library modules (`dataclasses`, `array`, `mmap`, `struct`, `sqlite3`, `json`).
 - **Optional Infrastructure:** Advanced storage adapters (e.g., MySQL, PostgreSQL) and external data ingestion rely on optional extras (`sqlalchemy`, `pymysql`, `psycopg2-binary`) that are lazily imported on demand.
-- **Future Native Acceleration:** A parallel development track incorporates optional Rust extensions (via PyO3) for compute-intensive tokenization and inverted index kernels without compromising the pure-Python fallback.
+- **Optional Native Acceleration:** An optional Rust extension (`yeny_native` via PyO3/maturin under `rust/`) accelerates built-in tokenizers, fused inverted index building, and zero-copy TAAT scoring while keeping the pure-Python fallback intact (see [docs/en/18-rust-backend.md](en/18-rust-backend.md)).
 - **Ergonomic Facade:** All ingestion methods, search pipelines, background maintenance, and persistence mechanics are surfaced through a unified facade (`Yeny`), configured via immutable dataclasses.
 
 ---
@@ -52,6 +52,7 @@ src/yeny/
 ├── main.py              # Facade entrypoint composing mixins
 ├── config.py            # Immutable configuration dataclasses
 ├── _internals.py        # Engine registry, lazy loaders, SQL helpers
+├── _native.py           # Optional yeny_native loader, flags & refresh()
 ├── exceptions.py        # Domain exception hierarchy
 ├── mixins/              # Facade mixin implementations
 │   ├── loaders/         # Ingestion factories (dict, list, sqlite, db)
@@ -84,7 +85,7 @@ src/yeny/
     ├── compact.py       # CompactPostings & CompactDocLengths (array.array)
     ├── mmap_storage.py  # .yny binary format encoder, decoder & YnyHandle
     ├── math/            # Vector norms, dot products, sorting
-    ├── index/           # Inverted index construction & IDF computation
+    ├── index/           # Inverted index construction, IDF & native bundle orchestration (`native.py`)
     └── parallel.py      # Multiprocessing text preprocessing
 ```
 

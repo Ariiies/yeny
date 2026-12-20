@@ -44,11 +44,13 @@ Every profile carries frozen dataset and query SHA-256 hashes in
 both hashes before measuring anything; a mismatch aborts the run and must be
 investigated, never silenced by editing the reference.
 
-## Native vs. pure-Python tokenizers
+## Native vs. pure-Python backend
 
-Yeny ships pure-Python tokenizers with zero mandatory dependencies and
-optional Rust-accelerated replacements (`yeny_native` via PyO3 + Maturin in
-`rust/`). To build the optional extension locally:
+Yeny ships a pure-Python core with zero mandatory dependencies and an optional
+Rust native backend (`yeny_native` via PyO3 + Maturin in `rust/`) accelerating
+built-in tokenizers, fused inverted index construction, and zero-copy TAAT
+scoring (see [Rust Native Backend](../docs/en/18-rust-backend.md)). To build
+the optional extension locally:
 
 ```bash
 maturin develop --release -m rust/Cargo.toml

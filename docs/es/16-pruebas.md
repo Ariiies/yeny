@@ -121,3 +121,15 @@ Si estás corrigiendo un fallo concreto, vuelve a ejecutar solo la carpeta afect
 2. Corrige el fallo más cercano al comportamiento esperado.
 3. Vuelve a correr la carpeta afectada.
 4. Ejecuta la suite completa antes de abrir un PR o preparar un release.
+
+## Verificar el backend nativo opcional en Rust
+
+Cuando `yeny_native` esté compilado localmente, ejecuta los tests unitarios en Rust y la suite dual en Python:
+
+```bash
+cargo test --manifest-path rust/Cargo.toml
+uv run --no-sync pytest -q
+YENY_DISABLE_NATIVE=1 uv run --no-sync pytest -q
+```
+
+Consulta [Backend Nativo en Rust](18-backend-rust.md) para las suites de paridad, comandos de compilación y banderas en runtime.
