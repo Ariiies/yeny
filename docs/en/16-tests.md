@@ -121,3 +121,15 @@ If you are fixing a specific bug, rerun just the affected folder before running 
 2. Fix the bug closest to the expected behavior.
 3. Run the affected folder again.
 4. Run the complete suite before opening a PR or preparing a release.
+
+## Verifying the optional Rust native backend
+
+When `yeny_native` is built locally, run both the Rust kernel tests and the dual Python suite:
+
+```bash
+cargo test --manifest-path rust/Cargo.toml
+uv run --no-sync pytest -q
+YENY_DISABLE_NATIVE=1 uv run --no-sync pytest -q
+```
+
+See [Rust Native Backend](18-rust-backend.md) for parity suites, build commands, and runtime flags.

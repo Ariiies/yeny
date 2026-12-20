@@ -89,11 +89,13 @@ Consequently, these numbers compare the three ranking implementations under one
 controlled lexical configuration. They do not compare their native defaults
 and do not establish which engine produces more relevant results.
 
-## Native vs. pure-Python tokenizers
+## Native vs. pure-Python backend
 
 Yeny's core remains 100% pure Python with zero mandatory dependencies. If you
 build the optional Rust extension (`yeny_native` via PyO3 + Maturin in
-`rust/`), Yeny uses it transparently for tokenization:
+`rust/`), Yeny uses it transparently for built-in tokenization, fused inverted
+index construction, and zero-copy TAAT scoring (see
+[Rust Native Backend](18-rust-backend.md)):
 
 ```bash
 maturin develop --release -m rust/Cargo.toml
@@ -339,3 +341,4 @@ For the short runner-oriented reference, see
 
 - [Tests](16-tests.md) — Run the project validation suite
 - [Search engines](04-engines.md) — Understand the Core, Lite, and Count algorithms
+- [Rust Native Backend](18-rust-backend.md) — Optional `yeny_native` architecture, runtime flags, and security notes
