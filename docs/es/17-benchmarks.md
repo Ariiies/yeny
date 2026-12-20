@@ -1,7 +1,7 @@
 # Benchmarks
 
 Yeny incluye una suite de benchmarks pequeña y determinista para responder
-preguntas prácticas sobre sus dos motores públicos:
+preguntas prácticas sobre sus tres motores públicos (`core`, `lite` y `count`):
 
 - ¿Cuánto tarda construirse un índice?
 - ¿Cuánto tardan los distintos tipos de búsqueda?
@@ -31,12 +31,14 @@ python -m pip install -e ".[benchmark]"
 python -m benchmarks run --profile tiny --require-memory
 ```
 
-El comando predeterminado ejecuta ambos motores. Selecciona un motor u otro
+El comando predeterminado (`--engine all`) ejecuta los tres motores
+(`--engine both` selecciona `core` y `lite`). Selecciona un motor u otro
 perfil cuando lo necesites:
 
 ```bash
 python -m benchmarks run --profile small --engine core
 python -m benchmarks run --profile medium --engine lite
+python -m benchmarks run --profile small --engine count
 python -m benchmarks run --profile small --warmups 5 --repetitions 20
 ```
 
@@ -72,21 +74,54 @@ determinista divergió, y la causa debe investigarse en lugar de editar la
 referencia. Los hashes demuestran que dos ejecuciones recibieron entradas
 generadas idénticas; no significan que el tiempo medido deba ser idéntico.
 
-## Una comparación justa entre Core y Lite
+## Una comparación justa entre Core, Lite y Count
 
 `CoreEngine` usa TF-IDF y similitud coseno. `LiteEngine` usa frecuencia de
-término normalizada. Su comportamiento de ranking es distinto, pero ambos son
-motores Python puro expuestos por la misma fachada `Yeny`.
+término normalizada. `CountEngine` usa frecuencia de término bruta. Su
+comportamiento de ranking es distinto, pero los tres son motores Python puro
+expuestos por la misma fachada `Yeny`.
 
-Para comparar tiempos justamente, el benchmark entrega a ambos el mismo
+Para comparar tiempos justamente, el benchmark entrega a los tres el mismo
 corpus, consultas, `top_k=10` y `WordTokenizer`. Esto es importante porque
 `LiteEngine` utiliza trigramas de caracteres de forma predeterminada. Usar un
 tokenizer diferente por motor mezclaría el costo del motor con diferencias de
 tokenización y tamaño del índice.
 
-Por lo tanto, estos números comparan las dos implementaciones de ranking bajo
+Por lo tanto, estos números comparan las tres implementaciones de ranking bajo
 una configuración léxica controlada. No comparan sus valores predeterminados
 nativos ni establecen qué motor produce resultados más relevantes.
+
+## Backend nativo vs. Python puro
+
+El núcleo de Yeny sigue siendo 100% Python puro con cero dependencias
+obligatorias. Si compilas la extensión opcional en Rust (`yeny_native` vía
+PyO3 + Maturin en `rust/`), Yeny la utiliza de forma transparente para
+tokenización integrada, construcción fusionada de índices invertidos y scoring
+TAAT zero-copy (ver [Backend Nativo en Rust](18-backend-rust.md)):
+
+```bash
+maturin develop --release -m rust/Cargo.toml
+```
+
+Usa `--native` y `--no-native` para ejecutar comparaciones A/B deterministas
+desde el mismo entorno:
+
+```bash
+uv run --no-sync python -m benchmarks run --profile medium --no-native
+uv run --no-sync python -m benchmarks run --profile medium --native
+```
+
+- **Por defecto (sin flag):** autodetecta `yeny_native` y cae en Python puro
+  si no está disponible o si `YENY_DISABLE_NATIVE` está configurada (`1`,
+  `true` o `yes`, sin distinguir mayúsculas).
+- **`--no-native`:** fuerza Python puro definiendo `YENY_DISABLE_NATIVE=1` en
+  cada subproceso worker aislado.
+- **`--native`:** elimina `YENY_DISABLE_NATIVE` de los subprocesos worker y
+  falla rápido (código de salida `1`) si `yeny_native` no puede importarse.
+
+El backend efectivo (`native (Rust)` o `pure-python`) se imprime en la salida
+del CLI y se guarda en `configuration.native` (`true`, `false` o `null`) y
+`configuration.native_enabled` (`true` o `false`).
 
 ## Cómo leer los números
 
@@ -133,7 +168,7 @@ prueba de fidelidad de la persistencia, no una métrica de relevancia.
 
 ## Modelo de procesos y memoria
 
-Core y Lite se ejecutan por separado. Cada motor obtiene **cuatro**
+Core, Lite y Count se ejecutan por separado. Cada motor obtiene **cuatro**
 intérpretes Python nuevos dentro de un único workspace temporal:
 
 ```text
@@ -191,6 +226,7 @@ Cada JSON de resultado identifica su máquina con:
 | Resolución de `perf_counter` | `time.get_clock_info` |
 | Commit de Git y estado del árbol | `git`, best effort |
 | Timestamps UTC y configuración completa | El propio runner |
+| Backend de tokenización (`native` / `native_enabled`) | Flag solicitado y runtime del worker |
 | Hashes SHA-256 de dataset y consultas | El contrato de referencia congelado |
 
 Cada colector es best effort: una capacidad ausente se guarda como `null`,
@@ -284,7 +320,8 @@ Para una comparación local útil:
 1. Usa el mismo commit, versión de Python, perfil, warm-ups y repeticiones.
 2. Cierra aplicaciones intensivas en CPU o disco.
 3. Mantén las mismas condiciones de energía y temperatura.
-4. Compara Core y Lite de la misma invocación.
+4. Compara Core, Lite y Count de la misma invocación (y usa el mismo modo
+   de tokenizador al comparar ejecuciones).
 5. Repite el comando completo y compara medianas agregadas, no solo el
    resultado más rápido.
 6. Trata un resultado con `git_dirty: true` como exploratorio.
@@ -315,4 +352,5 @@ Para la referencia corta orientada al runner, consulta
 ## Siguiente paso
 
 - [Pruebas](16-pruebas.md) — Ejecutar la suite de validación del proyecto
-- [Motores de búsqueda](04-motores.md) — Entender los algoritmos Core y Lite
+- [Motores de búsqueda](04-motores.md) — Entender los algoritmos Core, Lite y Count
+- [Backend Nativo en Rust](18-backend-rust.md) — Arquitectura opcional `yeny_native`, banderas en runtime y seguridad

@@ -97,6 +97,41 @@ def test_tiny_benchmark_roundtrips_every_backend(tmp_path):
 
 
 @pytest.mark.integration
+def test_tiny_benchmark_runs_count_engine_and_roundtrips_all_backends(tmp_path):
+    config = BenchmarkRunConfig(
+        profile="tiny",
+        engines=("count",),
+        warmups=0,
+        repetitions=1,
+        output_dir=tmp_path,
+    )
+
+    result, _ = run_benchmarks(config)
+
+    assert result["configuration"]["engines"] == ["count"]
+    memory_phases = {
+        item["phase"]
+        for item in result["measurements"]
+        if item["engine"] == "count" and item["name"].startswith("memory_")
+    }
+    assert memory_phases == {"build", "load_json", "load_sqlite", "load_mmap"}
+
+    roundtrips = [
+        item
+        for item in result["measurements"]
+        if item["name"] == "roundtrip_verified"
+    ]
+    assert {(item["engine"], item["backend"]) for item in roundtrips} == {
+        ("count", "json"),
+        ("count", "sqlite"),
+        ("count", "mmap"),
+    }
+    assert {tuple(item["samples"]) for item in roundtrips} == {
+        (result["queries"]["queries"],)
+    }
+
+
+@pytest.mark.integration
 def test_tiny_benchmark_reports_memory_explicitly(tmp_path):
     config = BenchmarkRunConfig(
         profile="tiny",
@@ -371,4 +406,82 @@ def test_worker_failure_identifies_engine_phase_and_stderr(
     assert "core" in message
     assert "load_sqlite" in message
     assert "database is locked" in message
+
+
+@pytest.mark.unit
+def test_worker_environment_handles_native_toggle(monkeypatch):
+    from benchmarks.runner import _worker_environment
+
+    monkeypatch.delenv("YENY_DISABLE_NATIVE", raising=False)
+    assert "YENY_DISABLE_NATIVE" not in _worker_environment(None)
+    assert _worker_environment(False)["YENY_DISABLE_NATIVE"] == "1"
+    assert "YENY_DISABLE_NATIVE" not in _worker_environment(True)
+
+    monkeypatch.setenv("YENY_DISABLE_NATIVE", "1")
+    assert _worker_environment(None)["YENY_DISABLE_NATIVE"] == "1"
+    assert _worker_environment(False)["YENY_DISABLE_NATIVE"] == "1"
+    assert "YENY_DISABLE_NATIVE" not in _worker_environment(True)
+
+
+@pytest.mark.unit
+def test_native_true_fails_fast_when_yeny_native_missing(tmp_path, monkeypatch):
+    import benchmarks.runner as runner_module
+
+    monkeypatch.setattr(runner_module, "_native_available", lambda: False)
+    popen_called = False
+
+    def fail_if_called(*args, **kwargs):
+        nonlocal popen_called
+        popen_called = True
+        raise AssertionError("subprocess.Popen must not be called")
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", fail_if_called)
+    config = BenchmarkRunConfig(
+        profile="tiny",
+        engines=("core",),
+        warmups=0,
+        repetitions=1,
+        output_dir=tmp_path,
+        native=True,
+    )
+
+    with pytest.raises(
+        runner_module.BenchmarkExecutionError,
+        match="yeny_native",
+    ):
+        run_benchmarks(config)
+
+    assert popen_called is False
+
+
+@pytest.mark.integration
+def test_tiny_benchmark_native_and_no_native_override_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("YENY_DISABLE_NATIVE", "1")
+
+    native_result, _ = run_benchmarks(
+        BenchmarkRunConfig(
+            profile="tiny",
+            engines=("core",),
+            warmups=0,
+            repetitions=1,
+            output_dir=tmp_path / "native",
+            native=True,
+        )
+    )
+    assert native_result["configuration"]["native"] is True
+    assert native_result["configuration"]["native_enabled"] is True
+
+    monkeypatch.delenv("YENY_DISABLE_NATIVE", raising=False)
+    py_result, _ = run_benchmarks(
+        BenchmarkRunConfig(
+            profile="tiny",
+            engines=("core",),
+            warmups=0,
+            repetitions=1,
+            output_dir=tmp_path / "python",
+            native=False,
+        )
+    )
+    assert py_result["configuration"]["native"] is False
+    assert py_result["configuration"]["native_enabled"] is False
 

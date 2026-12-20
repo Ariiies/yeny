@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yeny"
-version = "0.1.1"
+version = "0.2.0"
 description = "A lightweight toolkit for building custom search systems in Python."
 readme = "README.md"
 license = {text = "MIT"}
@@ -46,6 +46,8 @@ classifiers = [
 alchemy = ["sqlalchemy"]
 mysql = ["sqlalchemy", "pymysql"]
 postgresql = ["sqlalchemy", "psycopg2-binary"]
+native = ["yeny-native>=0.2.0,<0.3.0"]
+rust = ["yeny-native>=0.2.0,<0.3.0"]
 benchmark = ["psutil>=5.9"]
 # Dependencies for examples/encrypted_search (MySQL + Fernet + .env loading;
 # psutil only powers the optional --measure-memory flag)
@@ -72,6 +74,17 @@ dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
     "psutil>=5.9",
+    "sqlalchemy>=2.0",
+    "cryptography>=41.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "psutil>=5.9",
+    "sqlalchemy>=2.0",
+    "cryptography>=41.0",
 ]
 
 [project.urls]

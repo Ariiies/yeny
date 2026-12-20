@@ -25,6 +25,7 @@ PROJECT_SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 # module cycle, and a dedicated test keeps both values synchronized.
 EXPECTED_GENERATOR_VERSION = "lexical_zipf_v1"
 EXPECTED_QUERY_SET_VERSION = "queries_v1"
+SUPPORTED_ENGINES: Tuple[str, ...] = ("core", "lite", "count")
 
 
 @dataclass(frozen=True)
@@ -160,14 +161,17 @@ class BenchmarkRunConfig:
             ``benchmarks/results``.
         require_memory: When ``True``, the run aborts unless at least one
             RSS measurement mechanism exists on this host.
+        native: ``True`` forces Rust native tokenizers, ``False`` forces
+            pure Python, and ``None`` auto-detects.
     """
 
     profile: str = "tiny"
-    engines: Tuple[str, ...] = ("core", "lite")
+    engines: Tuple[str, ...] = SUPPORTED_ENGINES
     warmups: int = 3
     repetitions: int = 10
     output_dir: Optional[Path] = None
     require_memory: bool = False
+    native: Optional[bool] = None
 
     def validate(self) -> None:
         """Validate the run before launching subprocesses.
@@ -182,7 +186,9 @@ class BenchmarkRunConfig:
             raise ValueError("At least one engine is required")
         if len(set(self.engines)) != len(self.engines):
             raise ValueError("Engine names cannot be repeated")
-        unknown_engines = sorted(set(self.engines).difference({"core", "lite"}))
+        unknown_engines = sorted(
+            set(self.engines).difference(SUPPORTED_ENGINES)
+        )
         if unknown_engines:
             raise ValueError(
                 f"Unknown benchmark engines: {', '.join(unknown_engines)}"
@@ -191,6 +197,8 @@ class BenchmarkRunConfig:
             raise ValueError("warmups cannot be negative")
         if self.repetitions <= 0:
             raise ValueError("repetitions must be greater than zero")
+        if self.native is not None and not isinstance(self.native, bool):
+            raise ValueError("native must be a boolean or None")
         self.resolved_output_dir()
 
     def resolved_output_dir(self) -> Path:

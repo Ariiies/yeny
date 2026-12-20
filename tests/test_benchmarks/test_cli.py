@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.cli import main
+from benchmarks.cli import _selected_engines, build_parser, main
 
 from .result_fixtures import build_valid_result
 
@@ -255,4 +255,78 @@ def test_cli_aggregate_refuses_to_overwrite(capsys, tmp_path):
     assert exit_code == 4
     assert "already exists" in captured.err
     assert output.read_text(encoding="utf-8") == "# existing"
+
+
+@pytest.mark.unit
+def test_cli_engine_selection_defaults_to_all_supported_engines():
+    args = build_parser().parse_args(["run"])
+
+    assert args.engine == "all"
+    assert _selected_engines("all") == ("core", "lite", "count")
+    assert _selected_engines("both") == ("core", "lite")
+    assert _selected_engines("count") == ("count",)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ([], None),
+        (["--native"], True),
+        (["--no-native"], False),
+    ],
+)
+def test_cli_native_flag_parsing(flags, expected):
+    args = build_parser().parse_args(["run", *flags])
+
+    assert args.native is expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("flags", "expected_native", "expected_label"),
+    [
+        (["--native"], True, "native (Rust)"),
+        (["--no-native"], False, "pure-python"),
+    ],
+)
+def test_cli_forwards_native_flag_and_prints_backend(
+    monkeypatch,
+    capsys,
+    tmp_path,
+    flags,
+    expected_native,
+    expected_label,
+):
+    seen_configs = []
+
+    def fake_run(config, progress):
+        seen_configs.append(config)
+        payload = _result()
+        payload["configuration"] = {"native_enabled": expected_native}
+        return payload, tmp_path / "result.json"
+
+    monkeypatch.setattr("benchmarks.cli.run_benchmarks", fake_run)
+
+    exit_code = main(["run", *flags, "--output", str(tmp_path)])
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert seen_configs[0].native is expected_native
+    assert f"Tokenizer backend: {expected_label}" in captured.out
+
+
+@pytest.mark.unit
+def test_cli_native_without_yeny_native_returns_one(
+    monkeypatch,
+    capsys,
+    tmp_path,
+):
+    monkeypatch.setattr("benchmarks.runner._native_available", lambda: False)
+
+    exit_code = main(["run", "--native", "--output", str(tmp_path)])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert "yeny_native" in captured.err
 

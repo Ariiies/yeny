@@ -2,7 +2,7 @@
 
 Each engine runs one build phase plus one load phase per persistence
 backend, every phase in a new interpreter inside one unique temporary
-directory. This prevents CoreEngine and LiteEngine from sharing Python
+directory. This prevents CoreEngine, LiteEngine, and CountEngine from sharing Python
 state, keeps every backend load process-cold, and avoids accidentally
 autoloading an existing ``yeny_data`` directory.
 """
@@ -10,6 +10,7 @@ autoloading an existing ``yeny_data`` directory.
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import subprocess
@@ -17,7 +18,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 from uuid import uuid4
 
 from .config import BenchmarkRunConfig
@@ -47,7 +48,36 @@ def _run_id() -> str:
     return f"{timestamp}-{uuid4().hex[:6]}"
 
 
-def _worker_environment() -> Dict[str, str]:
+def _native_available() -> bool:
+    """Return True when the optional ``yeny_native`` extension is importable."""
+    try:
+        importlib.import_module("yeny_native")
+        return True
+    except ImportError:
+        return False
+
+
+def _resolve_native_mode(
+    config: BenchmarkRunConfig,
+    base_env: Optional[Mapping[str, str]] = None,
+) -> bool:
+    """Determine effective native tokenizer mode and fail fast when unavailable."""
+    if config.native is False:
+        return False
+    if config.native is True:
+        if not _native_available():
+            raise BenchmarkExecutionError(
+                "--native was requested, but 'yeny_native' is not installed "
+                "or could not be imported."
+            )
+        return True
+    env = os.environ if base_env is None else base_env
+    if env.get("YENY_DISABLE_NATIVE", "").lower() in ("1", "true", "yes"):
+        return False
+    return _native_available()
+
+
+def _worker_environment(native: Optional[bool] = None) -> Dict[str, str]:
     """Build an environment that can import Yeny and benchmarks."""
     environment = os.environ.copy()
     paths = [str(PROJECT_ROOT), str(PROJECT_ROOT / "src")]
@@ -56,6 +86,10 @@ def _worker_environment() -> Dict[str, str]:
         paths.append(current)
     environment["PYTHONPATH"] = os.pathsep.join(paths)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    if native is False:
+        environment["YENY_DISABLE_NATIVE"] = "1"
+    elif native is True:
+        environment.pop("YENY_DISABLE_NATIVE", None)
     return environment
 
 
@@ -69,7 +103,7 @@ def _run_worker(
     """Run one worker phase in an isolated process.
 
     Args:
-        engine: Engine key, either ``"core"`` or ``"lite"``.
+        engine: Engine key: ``"core"``, ``"lite"``, or ``"count"``.
         config: Validated benchmark run configuration.
         workspace: Per-engine workspace shared by the build and load
             phases.
@@ -109,7 +143,7 @@ def _run_worker(
             str(response_path),
         ],
         cwd=str(temporary_path),
-        env=_worker_environment(),
+        env=_worker_environment(config.native),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -144,6 +178,18 @@ def _run_worker(
         raise BenchmarkExecutionError(
             f"{engine} {phase} worker response must be an object"
         )
+    if "using_native_tokenizers" in response:
+        worker_native = response["using_native_tokenizers"]
+        if config.native is True and worker_native is not True:
+            raise BenchmarkExecutionError(
+                f"{engine} {phase} worker did not activate yeny_native "
+                "despite --native"
+            )
+        if config.native is False and worker_native is not False:
+            raise BenchmarkExecutionError(
+                f"{engine} {phase} worker unexpectedly enabled yeny_native "
+                "despite --no-native"
+            )
     response["memory_tree"] = tree_summary
     return response
 
@@ -162,7 +208,7 @@ def _run_engine(
     engine finishes, including after worker failures.
 
     Args:
-        engine: Engine key, either ``"core"`` or ``"lite"``.
+        engine: Engine key: ``"core"``, ``"lite"``, or ``"count"``.
         config: Validated benchmark run configuration.
         progress: Optional callback receiving one ``[engine/phase]``
             message per phase.
@@ -184,6 +230,7 @@ def _run_engine(
         measurements: List[Dict[str, Any]] = []
         dataset: Optional[Dict[str, Any]] = None
         queries: Optional[Dict[str, Any]] = None
+        using_native_tokenizers: Optional[bool] = None
 
         for phase in phases:
             if progress is not None:
@@ -194,6 +241,10 @@ def _run_engine(
             if phase == "build":
                 dataset = response["dataset"]
                 queries = response["queries"]
+                if isinstance(response.get("using_native_tokenizers"), bool):
+                    using_native_tokenizers = response[
+                        "using_native_tokenizers"
+                    ]
             elif response["dataset_sha256"] != dataset["sha256"]:
                 raise BenchmarkExecutionError(
                     f"{engine} {phase} worker reported a dataset hash "
@@ -209,11 +260,14 @@ def _run_engine(
                 )
             )
 
-        return {
+        engine_result: Dict[str, Any] = {
             "dataset": dataset,
             "queries": queries,
             "measurements": measurements,
         }
+        if using_native_tokenizers is not None:
+            engine_result["using_native_tokenizers"] = using_native_tokenizers
+        return engine_result
 
 
 
@@ -244,6 +298,10 @@ def run_benchmarks(
             "--require-memory was requested but no RSS mechanism is "
             "available (install psutil or use a Unix platform)"
         )
+    expected_native = _resolve_native_mode(config)
+    if progress is not None:
+        mode_label = "native (Rust)" if expected_native else "pure-python"
+        progress(f"[benchmark] tokenizer backend: {mode_label}")
     started = datetime.now(timezone.utc)
     run_id = _run_id()
     responses: List[Dict[str, Any]] = []
@@ -265,13 +323,21 @@ def run_benchmarks(
         for response in responses
         for measurement in response["measurements"]
     ]
+    reported_native = responses[0].get("using_native_tokenizers")
+    effective_native = (
+        reported_native
+        if isinstance(reported_native, bool)
+        else expected_native
+    )
+    configuration = config.to_dict()
+    configuration["native_enabled"] = effective_native
     result: Dict[str, Any] = {
         "schema_version": "1.0",
         "run_id": run_id,
         "started_at_utc": started.isoformat(),
         "finished_at_utc": datetime.now(timezone.utc).isoformat(),
         "environment": collect_environment(),
-        "configuration": config.to_dict(),
+        "configuration": configuration,
         "datasets": [responses[0]["dataset"]],
         "queries": responses[0]["queries"],
         "measurements": measurements,

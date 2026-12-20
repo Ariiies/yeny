@@ -24,6 +24,7 @@ from typing import Any, Mapping, Optional, Sequence, Set, Tuple
 from .config import (
     EXPECTED_GENERATOR_VERSION,
     EXPECTED_QUERY_SET_VERSION,
+    SUPPORTED_ENGINES,
     load_profiles,
     load_reference_hashes,
 )
@@ -32,7 +33,7 @@ from .metrics import summarize_samples
 
 SUPPORTED_SCHEMA_VERSION = "1.0"
 VALID_UNITS = {"ns", "bytes", "count"}
-VALID_ENGINES = {"core", "lite"}
+VALID_ENGINES = set(SUPPORTED_ENGINES)
 VALID_BACKENDS = {"json", "sqlite", "mmap"}
 VALID_PHASES = {"build", "load_json", "load_sqlite", "load_mmap"}
 VALID_QUERY_CATEGORIES = {
@@ -187,6 +188,13 @@ def _validate_configuration(
         raise ValueError("configuration.repetitions must be a positive integer")
     if not isinstance(configuration.get("require_memory"), bool):
         raise ValueError("configuration.require_memory must be a boolean")
+    if "native" in configuration:
+        native = configuration["native"]
+        if native is not None and not isinstance(native, bool):
+            raise ValueError("configuration.native must be a boolean or null")
+    if "native_enabled" in configuration:
+        if not isinstance(configuration["native_enabled"], bool):
+            raise ValueError("configuration.native_enabled must be a boolean")
     return tuple(str(engine) for engine in engines)
 
 

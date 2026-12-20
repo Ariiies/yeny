@@ -26,9 +26,11 @@ from typing import Any, Dict, List, Mapping, Tuple
 from yeny import Yeny
 from yeny.config import YenyOptions
 from yeny.utils.nlp import WordTokenizer
+from yeny.utils.nlp.tokenizers import USING_NATIVE_TOKENIZERS
 
 from .config import (
     BenchmarkProfile,
+    SUPPORTED_ENGINES,
     load_profiles,
     load_reference_hashes,
 )
@@ -65,7 +67,7 @@ class _RequestContext:
 
     Attributes:
         profile: Validated deterministic dataset profile.
-        engine: Engine key, either ``"core"`` or ``"lite"``.
+        engine: Engine key: ``"core"``, ``"lite"``, or ``"count"``.
         warmups: Unmeasured searches executed before each query.
         repetitions: Measured searches per non-repeated query.
         workspace: Per-engine directory shared by the build and load
@@ -114,7 +116,7 @@ def _parse_request(request: Dict[str, Any]) -> _RequestContext:
         raise ValueError(f"Unknown benchmark profile: {profile_name}")
 
     engine = str(request["engine"])
-    if engine not in {"core", "lite"}:
+    if engine not in SUPPORTED_ENGINES:
         raise ValueError(f"Unknown Yeny engine: {engine}")
 
     warmups = int(request["warmups"])
@@ -361,6 +363,7 @@ def _execute_build_phase(context: _RequestContext) -> Dict[str, Any]:
         "measurements": measurements,
         "memory": collect_self_memory(),
         "pid": os.getpid(),
+        "using_native_tokenizers": bool(USING_NATIVE_TOKENIZERS),
     }
 
 
@@ -504,6 +507,7 @@ def _execute_backend_load_phase(
         "measurements": measurements,
         "memory": collect_self_memory(),
         "pid": os.getpid(),
+        "using_native_tokenizers": bool(USING_NATIVE_TOKENIZERS),
     }
 
 

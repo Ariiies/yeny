@@ -4,6 +4,7 @@ Not part of the public API — used to break circular imports between
 main.py and the mixin modules.
 """
 from .engines.core import CoreEngine
+from .engines.count import CountEngine
 from .engines.lite import LiteEngine
 
 # ── Engine registry ──
@@ -12,6 +13,7 @@ from .engines.lite import LiteEngine
 _ENGINE_REGISTRY = {
     "core": CoreEngine,
     "lite": LiteEngine,
+    "count": CountEngine,
 }
 
 # ── Lazy import flags ──

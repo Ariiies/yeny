@@ -6,6 +6,7 @@
   <a href="https://github.com/sponsors/Ariiies"><img src="https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?logo=github" alt="Sponsor"></a>
   <a href="https://pypi.org/project/yeny/"><img src="https://img.shields.io/pypi/v/yeny" alt="PyPI"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.10+-blue" alt="Python"></a>
+  <a href="https://pepy.tech/projects/yeny"><img src="https://static.pepy.tech/personalized-badge/yeny?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads" alt="PyPI Downloads"></a>
 </p>
 
 <p align="center">
@@ -44,8 +45,8 @@ It follows a progressive-power philosophy:
 
 ## Features
 
-- Pure Python engines (`core` and `lite`)
-- Built-in NLP preprocessors and tokenizers
+- Pure Python engines (`core`, `lite`, and `count`)
+- Built-in NLP preprocessors and tokenizers (100% pure Python with zero mandatory dependencies; optional Rust native backend `yeny_native` for tokenizers, fused index building, and zero-copy TAAT scoring with transparent fallback)
 - Ranked retrieval with structured response models
 - **Binary persistence (`.yny`)** — memory-mapped index files for near-zero RAM loading, plus lightweight SQLite metadata (WAL mode). Persistence is **automatic** — `from_dict()`, `from_list()`, and `from_table()` all save without calling `.save()`.
 - **Direct DB ingestion** — read from SQLite, MySQL, or PostgreSQL tables without polluting your database (read-only adapters, zero `yeny_*` tables on your DB)
@@ -84,6 +85,24 @@ git clone https://github.com/Ariiies/yeny.git
 cd yeny
 pip install .
 ```
+
+### Optional Rust Accelerator
+
+Install the optional `yeny_native` Rust native backend (built-in tokenizers, fused inverted index construction, and zero-copy TAAT scoring) from PyPI:
+
+```bash
+pip install yeny[rust]
+```
+
+Or build from source (requires the Rust toolchain and `maturin` or `pip`):
+
+```bash
+maturin develop --release -m rust/Cargo.toml
+# or in a standalone virtual environment:
+pip install ./rust
+```
+
+If `yeny_native` is not installed (or if `YENY_DISABLE_NATIVE=1` is set), Yeny transparently falls back to pure Python. See the [Rust native backend guide](https://github.com/Ariiies/yeny/blob/main/docs/en/18-rust-backend.md) for runtime flags, verification, and security notes.
 
 ## Quick Start
 
@@ -194,6 +213,7 @@ Documents → Preprocessors → Engine → Storage
 - `yeny.engines`:
     - `CoreEngine`: TF-IDF + cosine similarity
     - `LiteEngine`: lightweight normalized TF approach
+    - `CountEngine`: raw term-frequency (bag-of-words) scoring
 - `yeny.storage`:
     - `MetadataStorage` **(recommended)**: SQLite WAL for metadata + `.yny` binaries for index data
     - `JSONStorage`: plain `.json` files (simple / debugging)
@@ -202,12 +222,13 @@ Documents → Preprocessors → Engine → Storage
 - `yeny.storage.DatabaseReader`: **read-only** adapter for ingesting from your DB without creating any `yeny_*` tables
 - `yeny.worker`: async/periodic reindex worker (zero-downtime)
 - `yeny.health`: system and index health reporting
-- `yeny.utils`: NLP, indexing helpers, math, serialization, mmap helpers
+- `yeny._native`: optional `yeny_native` loader, capability flags (`USING_NATIVE_TOKENIZERS`, `USING_NATIVE_SCORING`, `USING_NATIVE_INDEXING`), and `YENY_DISABLE_NATIVE` control
+- `yeny.utils`: NLP (pure-Python tokenizers with optional `yeny_native` Rust acceleration and transparent fallback), indexing helpers (including fused native builder orchestration), math, serialization, mmap helpers
 
 ## Why Yeny?
 
 > **Note:** The comparison below is qualitative. Yeny benchmarks compare its
-> own `core` and `lite` engines; they do not benchmark external projects.
+> own `core`, `lite`, and `count` engines; they do not benchmark external projects.
 
 | Feature | Yeny | Whoosh | Meilisearch | Elasticsearch |
 |---|---|---|---|---|
@@ -243,17 +264,22 @@ Useful entry points:
 - API reference: [English](https://github.com/Ariiies/yeny/blob/main/docs/en/15-api-reference.md), [Español](https://github.com/Ariiies/yeny/blob/main/docs/es/15-api-referencia.md)
 - Testing guide: [English](https://github.com/Ariiies/yeny/blob/main/docs/en/16-tests.md), [Español](https://github.com/Ariiies/yeny/blob/main/docs/es/16-pruebas.md)
 - Benchmark guide: [English](https://github.com/Ariiies/yeny/blob/main/docs/en/17-benchmarks.md), [Español](https://github.com/Ariiies/yeny/blob/main/docs/es/17-benchmarks.md)
+- Rust native backend: [English](https://github.com/Ariiies/yeny/blob/main/docs/en/18-rust-backend.md), [Español](https://github.com/Ariiies/yeny/blob/main/docs/es/18-backend-rust.md)
 
 ## Benchmarks
 
-Yeny includes a deterministic local suite for comparing `CoreEngine` and
-`LiteEngine` with the same generated corpus, queries, and tokenizer:
+Yeny includes a deterministic local suite for comparing `CoreEngine`,
+`LiteEngine`, and `CountEngine` with the same generated corpus, queries, and tokenizer:
 
 ```bash
 python -m benchmarks run --profile tiny
+
+# Deterministic A/B comparison: pure Python vs. Rust native backend (yeny_native)
+python -m benchmarks run --profile medium --no-native
+python -m benchmarks run --profile medium --native
 ```
 
-It measures index construction, public search latency, JSON/SQLite
+By default, benchmarks auto-detect `yeny_native` (respecting `YENY_DISABLE_NATIVE`); `--native` fails fast if `yeny_native` is not installed. It measures index construction, public search latency, JSON/SQLite
 persistence, `.yny` serialization and `mmap` loading, artifact size, and
 available RSS memory. Results are saved as timestamped JSON so runs can be
 validated and compared without overwriting previous data.
@@ -268,7 +294,19 @@ the [benchmark documentation package](https://github.com/Ariiies/yeny/blob/main/
 
 ## Testing
 
+### Recommended (`uv`)
+
 ```bash
+uv sync
+uv run pytest -q
+```
+
+### Standard `pip` fallback
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
 python -m pytest -q
 ```
 
@@ -291,13 +329,12 @@ Development moves step by step—prioritizing pure-Python ergonomics first, whil
 | Engine | Status | Description |
 |---|---|---|
 | **BM25Engine** | 🧪 Planned | BM25 relevance scoring — better IDF saturation and document length normalization than TF-IDF. Ideal for general-purpose search. |
-| **NanoEngine / CountEngine** | 🧪 Planned | Ultra-lightweight raw term-frequency (bag-of-words) engine with zero normalization overhead. Built for maximum speed in simple keyword-matching scenarios alongside `LiteEngine`. |
 
 ### Parallel Track: Rust Acceleration
 
 | Component | Status | Description |
 |---|---|---|
-| **Rust Core & Tokenizers** | 🦀 In Progress | Gradual integration of optional Rust bindings (via PyO3) developed in parallel to accelerate tokenization, inverted index construction, and scoring kernels while keeping the pure-Python fallback intact. |
+| **Rust Native Backend (`yeny_native`)** | 🦀 Available (Optional) | Phases 1 & 2 implemented via PyO3 + Maturin in `rust/`: built-in tokenizers, zero-copy TAAT scoring + Top-K kernels (in-memory & `mmap`), and fused inverted index builder with transparent pure-Python fallback and `YENY_DISABLE_NATIVE` override. See [Rust native backend docs](https://github.com/Ariiies/yeny/blob/main/docs/en/18-rust-backend.md). |
 
 ### Tentative / Future Exploration
 

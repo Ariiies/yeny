@@ -50,7 +50,7 @@ import mmap
 import os
 import struct
 from bisect import bisect_left
-from typing import Any, Dict, Iterator, Optional, Tuple
+from typing import Any, Dict, Iterator, Optional, Tuple, Union
 
 from .compact import CompactPostings, CompactDocLengths
 
@@ -178,6 +178,59 @@ class MmapDocLengths:
 
     def __repr__(self) -> str:
         return f"MmapDocLengths(size={len(self._view)})"
+
+
+class MmapDocNorms:
+    """Float64 doc-norm array backed by a read-only ``memoryview`` into an mmap.
+
+    Duck-types as :class:`CompactDocNorms` and exposes a read-only
+    PEP 688 buffer view without materializing a Python dict.
+    """
+
+    __slots__ = ("_view",)
+
+    def __init__(self, view: memoryview) -> None:
+        self._view = view
+
+    def __buffer__(self, flags: int) -> memoryview:
+        # Return a fresh view so callers' `with memoryview(norms):` won't release `_view`.
+        return memoryview(self._view)
+
+    def get(self, doc_id: int, default: float = 0.0) -> float:
+        if 0 <= doc_id < len(self._view):
+            return self._view[doc_id]
+        return default
+
+    def __getitem__(self, doc_id: int) -> float:
+        return self._view[doc_id]
+
+    def __setitem__(self, doc_id: int, value: float) -> None:
+        raise TypeError("MmapDocNorms is read-only (backed by mmap)")
+
+    def __contains__(self, doc_id: object) -> bool:
+        return isinstance(doc_id, int) and not isinstance(doc_id, bool) and 0 <= doc_id < len(self._view)
+
+    def __len__(self) -> int:
+        return len(self._view)
+
+    def __bool__(self) -> bool:
+        return len(self._view) > 0
+
+    def keys(self) -> range:
+        return range(len(self._view))
+
+    def values(self) -> memoryview:
+        return self._view
+
+    def items(self) -> Iterator[Tuple[int, float]]:
+        return enumerate(self._view)
+
+    def to_dict(self) -> Dict[int, float]:
+        """Materialise to a regular dict (needed by ``persist()``)."""
+        return {i: float(v) for i, v in enumerate(self._view)}
+
+    def __repr__(self) -> str:
+        return f"MmapDocNorms(size={len(self._view)})"
 
 
 class LazyIndex:
@@ -365,7 +418,7 @@ class YnyHandle:
         self.id_map: Dict[int, Any] = {}
         self.index: Dict[str, MmapPostings] = {}
         self.doc_lengths: Optional[MmapDocLengths] = None
-        self.doc_norms: Optional[Dict[int, float]] = None
+        self.doc_norms: Optional[Union[MmapDocNorms, Dict[int, float]]] = None
         self._open()
 
     # Lifecycle management
@@ -438,23 +491,21 @@ class YnyHandle:
 
         #  inverted index: LazyIndex (zero per-token heap cost) 
         vocab_meta = header["vocab"]
-        tokens = sorted(vocab_meta.keys())
-        ids_off_arr = array.array("I", (vocab_meta[t]["ids_off"] for t in tokens))
-        ids_n_arr = array.array("I", (vocab_meta[t]["ids_n"] for t in tokens))
+        tokens = list(vocab_meta.keys())
+        ids_off_arr = array.array("I", (m["ids_off"] for m in vocab_meta.values()))
+        ids_n_arr = array.array("I", (m["ids_n"] for m in vocab_meta.values()))
         self.index = LazyIndex(tokens, ids_off_arr, ids_n_arr, self._payload_view)
 
         # doc_norms (v3+): compact float64 array or legacy doc_vectors 
         norms_header = header.get("doc_norms")
         if norms_header:
-            # New format: flat float64 array
+            # New format: flat float64 array (zero-copy mmap view)
             n_off = norms_header["offset"]
             n_count = norms_header["count"]
             n_bytes = n_count * 8
             if n_off + n_bytes <= len(self._payload_view):
                 norms_view = self._payload_view[n_off: n_off + n_bytes].cast("d")
-                self.doc_norms = {
-                    i: float(v) for i, v in enumerate(norms_view) if v > 0
-                }
+                self.doc_norms = MmapDocNorms(norms_view)
             else:
                 log.warning(
                     "doc_norms section out of bounds in %s — will be recomputed.",
@@ -516,6 +567,13 @@ class YnyHandle:
                 view.release()
                 self.doc_lengths._view = None
             self.doc_lengths = None
+        # Release doc_norms memoryview
+        if self.doc_norms is not None:
+            view = getattr(self.doc_norms, "_view", None)
+            if view is not None:
+                view.release()
+                self.doc_norms._view = None
+            self.doc_norms = None
         # Release id_map memoryviews (MmapIdMap)
         if isinstance(self.id_map, MmapIdMap):
             for attr in ("_offsets_view", "_strings_view", "_int_view"):
@@ -586,6 +644,8 @@ def save_yny(path: str, engine: Any) -> None:
 
     # doc_lengths comes first
     dl_data = getattr(engine.doc_lengths, "_data", None)
+    if dl_data is None:
+        dl_data = getattr(engine.doc_lengths, "_view", None)
     if dl_data is None:
         # Fallback: if doc_lengths is a dict, convert
         dl_data = array.array("I", bytes(4 * engine.total_docs))
@@ -663,58 +723,63 @@ def save_yny(path: str, engine: Any) -> None:
     raw_doc_norms = getattr(engine, "doc_norms", None)
     has_norms = bool(raw_doc_norms)
     norms_meta: Dict[str, Any] = {}
-    norms_arr = None
+    norms_buf = None
     if has_norms:
-        norms_arr = array.array("d", [0.0] * engine.total_docs)
-        for doc_id, norm in raw_doc_norms.items():
-            norms_arr[int(doc_id)] = norm
+        candidate_buf = getattr(raw_doc_norms, "_data", None)
+        if candidate_buf is None:
+            candidate_buf = getattr(raw_doc_norms, "_view", None)
+        if candidate_buf is not None and len(candidate_buf) == engine.total_docs:
+            norms_buf = candidate_buf
+        else:
+            norms_buf = array.array("d", bytes(8 * engine.total_docs))
+            for doc_id, norm in raw_doc_norms.items():
+                norms_buf[int(doc_id)] = float(norm)
         norms_meta = {"offset": offset, "count": engine.total_docs}
         offset += engine.total_docs * 8
 
-    # 3. Build header JSON 
+    # 3. Build header JSON (single serialization; inject payload_offset prefix)
     file_version = 3 if has_norms else 2
-    header_dict = {
+    header_dict: Dict[str, Any] = {
         "version": file_version,
         "total_docs": engine.total_docs,
         "id_type": id_type,
         "id_map_bin": idmap_meta,
         "doc_lengths": {"offset": dl_offset, "count": dl_count},
         "vocab": vocab,
-        "payload_offset": 0,
     }
     if has_norms:
         header_dict["doc_norms"] = norms_meta
-    # Compute payload_offset safely: use a large placeholder first so
-    # the header is at its maximum possible size.  The real payload_offset
-    # will have equal or fewer digits → the final header always fits.
-    header_dict["payload_offset"] = 99_999_999_999  # 11-digit placeholder
-    header_bytes = json.dumps(header_dict, ensure_ascii=False).encode("utf-8")
-    raw_header_size = 4 + 4 + len(header_bytes)  # magic + header_len + body
-    payload_offset = ((raw_header_size + _ALIGN - 1) // _ALIGN) * _ALIGN
-    header_dict["payload_offset"] = payload_offset
-    header_bytes = json.dumps(header_dict, ensure_ascii=False).encode("utf-8")
+    body_bytes = json.dumps(
+        header_dict, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    max_prefix_len = len(b'{"payload_offset":999999999999,')
+    max_header_len = max_prefix_len + len(body_bytes) - 1
+    payload_offset = ((8 + max_header_len + _ALIGN - 1) // _ALIGN) * _ALIGN
+    prefix = f'{{"payload_offset":{payload_offset},'.encode("ascii")
+    header_len = len(prefix) + len(body_bytes) - 1
+    pad = payload_offset - (8 + header_len)
 
     # 4. Write the file
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "wb") as f:
-        # Magic
+        # Magic + header length + JSON header
         f.write(MAGIC)
-        # Header length
-        f.write(_UINT32.pack(len(header_bytes)))
-        # Header body
-        f.write(header_bytes)
+        f.write(_UINT32.pack(header_len))
+        f.write(prefix)
+        f.write(memoryview(body_bytes)[1:])
         # Padding to alignment
-        written = 4 + 4 + len(header_bytes)
-        pad = payload_offset - written
         if pad > 0:
             f.write(b"\x00" * pad)
         # Payload: doc_lengths
-        dl_data.tofile(f)
+        if isinstance(dl_data, array.array):
+            dl_data.tofile(f)
+        else:
+            f.write(dl_data)
         # Payload: id_map binary
         if idmap_meta["type"] == "str":
             offsets_arr.tofile(f)
-            for part in string_parts:
-                f.write(part)
+            if string_parts:
+                f.write(b"".join(string_parts))
         elif idmap_meta["type"] == "int":
             int_arr.tofile(f)
         # Payload: postings
@@ -722,8 +787,11 @@ def save_yny(path: str, engine: Any) -> None:
             ids_arr.tofile(f)
             frq_arr.tofile(f)
         # Payload: doc_norms (v3+)
-        if norms_arr is not None:
-            norms_arr.tofile(f)
+        if norms_buf is not None:
+            if isinstance(norms_buf, array.array):
+                norms_buf.tofile(f)
+            else:
+                f.write(norms_buf)
 
 
 def open_yny(path: str) -> YnyHandle:

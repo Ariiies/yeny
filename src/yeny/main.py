@@ -81,7 +81,7 @@ class Yeny(LoaderMixin, SearchMixin, PersistenceMixin, AutomationMixin):
 
         Args:
             name: Identifier for the index. Used for persistence (filename/table).
-            engine: Which engine to use. Supported: ``"core"`` and ``"lite"``.
+            engine: Which engine to use. Supported: ``"core"``, ``"lite"``, and ``"count"``.
             preprocessor: Text preprocessor callable ``(str) → str | list[str]``. Defaults to WordTokenizer().
                 Can return ``list[str]`` (tokens used directly) or ``str`` (Yeny will apply
                 SimpleTokenizer as a final tokenization step). The same preprocessor is used
@@ -132,6 +132,7 @@ class Yeny(LoaderMixin, SearchMixin, PersistenceMixin, AutomationMixin):
         # If None, the engine will use its own default:
         #   CoreEngine → WordTokenizer()
         #   LiteEngine → CharNgramTokenizer(3) + lowercase
+        #   CountEngine → WordTokenizer()
         self._user_preprocessor = preprocessor
         self.preprocessor: Optional[Callable[[str], Union[str, List[str]]]] = preprocessor
 

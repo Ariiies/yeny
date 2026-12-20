@@ -1,7 +1,7 @@
 # Benchmarks
 
 Yeny includes a small, deterministic benchmark suite for answering practical
-questions about its two public engines:
+questions about its three public engines (`core`, `lite`, and `count`):
 
 - How long does it take to build an index?
 - How long do different kinds of searches take?
@@ -31,12 +31,13 @@ python -m pip install -e ".[benchmark]"
 python -m benchmarks run --profile tiny --require-memory
 ```
 
-The default command runs both engines. Select one engine or another profile
-when needed:
+The default command (`--engine all`) runs all three engines (`--engine both`
+selects `core` and `lite`). Select one engine or another profile when needed:
 
 ```bash
 python -m benchmarks run --profile small --engine core
 python -m benchmarks run --profile medium --engine lite
+python -m benchmarks run --profile small --engine count
 python -m benchmarks run --profile small --warmups 5 --repetitions 20
 ```
 
@@ -71,21 +72,54 @@ diverged, and the cause must be investigated rather than the reference edited.
 The hashes prove that two runs received identical generated inputs; they do
 not mean the measured time will be identical.
 
-## A fair Core/Lite comparison
+## A fair Core/Lite/Count comparison
 
 `CoreEngine` uses TF-IDF and cosine similarity. `LiteEngine` uses normalized
-term frequency. Their ranking behavior is different, but both are pure-Python
-engines exposed by the same `Yeny` facade.
+term frequency. `CountEngine` uses raw term frequency. Their ranking behavior
+is different, but all three are pure-Python engines exposed by the same `Yeny`
+facade.
 
-For timing fairness, the benchmark gives both engines the exact same corpus,
-query set, `top_k=10`, and `WordTokenizer`. This is important because
+For timing fairness, the benchmark gives all three engines the exact same
+corpus, query set, `top_k=10`, and `WordTokenizer`. This is important because
 `LiteEngine` normally uses character trigrams by default. Comparing each
 engine with a different tokenizer would mix engine cost with tokenization and
 index-size differences.
 
-Consequently, these numbers compare the two ranking implementations under one
+Consequently, these numbers compare the three ranking implementations under one
 controlled lexical configuration. They do not compare their native defaults
 and do not establish which engine produces more relevant results.
+
+## Native vs. pure-Python backend
+
+Yeny's core remains 100% pure Python with zero mandatory dependencies. If you
+build the optional Rust extension (`yeny_native` via PyO3 + Maturin in
+`rust/`), Yeny uses it transparently for built-in tokenization, fused inverted
+index construction, and zero-copy TAAT scoring (see
+[Rust Native Backend](18-rust-backend.md)):
+
+```bash
+maturin develop --release -m rust/Cargo.toml
+```
+
+Use `--native` and `--no-native` to run deterministic A/B comparisons from the
+same environment:
+
+```bash
+uv run --no-sync python -m benchmarks run --profile medium --no-native
+uv run --no-sync python -m benchmarks run --profile medium --native
+```
+
+- **Default (neither flag):** auto-detects `yeny_native`, falling back to pure
+  Python if unavailable or if `YENY_DISABLE_NATIVE` is set (`1`, `true`, or
+  `yes`, case-insensitive).
+- **`--no-native`:** forces pure Python by setting `YENY_DISABLE_NATIVE=1` in
+  every isolated worker subprocess.
+- **`--native`:** removes `YENY_DISABLE_NATIVE` from worker subprocesses and
+  fails fast (exit code `1`) if `yeny_native` cannot be imported.
+
+The effective backend (`native (Rust)` or `pure-python`) is printed in the CLI
+output and recorded in `configuration.native` (`true`, `false`, or `null`) and
+`configuration.native_enabled` (`true` or `false`).
 
 ## How to read the numbers
 
@@ -131,7 +165,7 @@ not a relevance metric.
 
 ## Process and memory model
 
-Core and Lite run separately. Each engine gets **four** fresh Python
+Core, Lite, and Count run separately. Each engine gets **four** fresh Python
 interpreters inside one unique temporary workspace:
 
 ```text
@@ -185,6 +219,7 @@ Each result JSON identifies its machine with:
 | `perf_counter` resolution | `time.get_clock_info` |
 | Git commit and dirty state | `git`, best effort |
 | UTC timestamps and full configuration | The runner itself |
+| Tokenizer backend (`native` / `native_enabled`) | Requested flag and worker runtime |
 | Dataset and query SHA-256 hashes | The frozen reference contract |
 
 Every collector is best effort: an absent capability is stored as `null`,
@@ -275,7 +310,8 @@ For a useful local comparison:
 1. Use the same commit, Python version, profile, warm-ups, and repetitions.
 2. Close unrelated CPU- or disk-intensive applications.
 3. Keep the same power and thermal conditions.
-4. Compare Core and Lite from the same invocation.
+4. Compare Core, Lite, and Count from the same invocation (and match tokenizer
+   mode when comparing runs).
 5. Repeat the complete command and compare aggregated medians, not only the
    fastest result.
 6. Treat a result with `git_dirty: true` as exploratory.
@@ -304,4 +340,5 @@ For the short runner-oriented reference, see
 ## Next step
 
 - [Tests](16-tests.md) — Run the project validation suite
-- [Search engines](04-engines.md) — Understand the Core and Lite algorithms
+- [Search engines](04-engines.md) — Understand the Core, Lite, and Count algorithms
+- [Rust Native Backend](18-rust-backend.md) — Optional `yeny_native` architecture, runtime flags, and security notes

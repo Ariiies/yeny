@@ -188,3 +188,4 @@ El número de workers se configura automáticamente según los cores disponibles
 
 - [Modelos de datos](12-modelos-datos.md) — SearchResult, SearchResponse
 - [Referencia API](15-api-referencia.md) — Todas las firmas y parámetros
+- [Backend Nativo en Rust](18-backend-rust.md) — Aceleración opcional con PyO3 para tokenización, indexación y scoring TAAT

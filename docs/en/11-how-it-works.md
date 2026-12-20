@@ -188,3 +188,4 @@ The number of workers is automatically configured according to the available cor
 
 - [Data Models](12-data-models.md) — SearchResult, SearchResponse
 - [API Reference](15-api-reference.md) — All signatures and parameters
+- [Rust Native Backend](18-rust-backend.md) — Optional PyO3 acceleration for tokenization, indexing, and TAAT scoring

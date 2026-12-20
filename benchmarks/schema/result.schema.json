@@ -58,7 +58,7 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "enum": ["core", "lite"]
+            "enum": ["core", "lite", "count"]
           }
         },
         "warmups": {
@@ -71,6 +71,14 @@
         },
         "require_memory": {
           "type": "boolean"
+        },
+        "native": {
+          "type": ["boolean", "null"],
+          "description": "Requested tokenizer mode: true (--native), false (--no-native), or null (auto-detect)."
+        },
+        "native_enabled": {
+          "type": "boolean",
+          "description": "Effective tokenizer backend recorded during the run: true for Rust native, false for pure Python."
         }
       }
     },
@@ -186,7 +194,7 @@
           },
           "engine": {
             "type": "string",
-            "enum": ["core", "lite"]
+            "enum": ["core", "lite", "count"]
           },
           "backend": {
             "type": "string",

@@ -6,6 +6,7 @@
   <a href="https://github.com/sponsors/Ariiies"><img src="https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?logo=github" alt="Sponsor"></a>
   <a href="https://pypi.org/project/yeny/"><img src="https://img.shields.io/pypi/v/yeny" alt="PyPI"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.10+-blue" alt="Python"></a>
+  <a href="https://pepy.tech/projects/yeny"><img src="https://static.pepy.tech/personalized-badge/yeny?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads" alt="PyPI Downloads"></a>
 </p>
 
 <p align="center">
@@ -44,8 +45,8 @@ Sigue una filosofía de potencia progresiva:
 
 ## Características
 
-- Motores en Python puro (`core` y `lite`)
-- Preprocesadores y tokenizadores NLP integrados
+- Motores en Python puro (`core`, `lite` y `count`)
+- Preprocesadores y tokenizadores NLP integrados (100% Python puro con cero dependencias obligatorias; backend nativo opcional en Rust `yeny_native` para tokenizadores, construcción fusionada de índices y scoring TAAT zero-copy con fallback transparente)
 - Recuperación con ranking y modelos de respuesta estructurados
 - **Persistencia binaria (`.yny`)** — archivos de índice mapeados en memoria para carga con RAM casi cero, más metadatos ligeros en SQLite (modo WAL). La persistencia es **automática** — `from_dict()`, `from_list()` y `from_table()` guardan sin necesidad de llamar a `.save()`.
 - **Ingesta directa desde BD** — lee desde tablas SQLite, MySQL o PostgreSQL sin contaminar tu base de datos (adaptadores de solo lectura, cero tablas `yeny_*` en tu BD)
@@ -84,6 +85,24 @@ git clone https://github.com/Ariiies/yeny.git
 cd yeny
 pip install .
 ```
+
+### Acelerador Opcional en Rust
+
+Instala el backend nativo opcional en Rust (`yeny_native`: tokenizadores integrados, construcción fusionada de índices invertidos y scoring TAAT zero-copy) desde PyPI:
+
+```bash
+pip install yeny[rust]
+```
+
+O compílalo desde el código fuente (requiere el toolchain de Rust y `maturin` o `pip`):
+
+```bash
+maturin develop --release -m rust/Cargo.toml
+# o en un entorno virtual independiente:
+pip install ./rust
+```
+
+Si `yeny_native` no está instalado (o si `YENY_DISABLE_NATIVE=1` está configurada), Yeny utiliza Python puro de forma transparente. Consulta la [guía del backend nativo en Rust](https://github.com/Ariiies/yeny/blob/main/docs/es/18-backend-rust.md) para banderas en runtime, verificación y notas de seguridad.
 
 ## Inicio Rápido
 
@@ -194,6 +213,7 @@ Documentos → Preprocesadores → Motor → Almacenamiento
 - `yeny.engines`:
     - `CoreEngine`: TF-IDF + similitud del coseno
     - `LiteEngine`: enfoque ligero de TF normalizado
+    - `CountEngine`: scoring por frecuencia de términos bruta (bag-of-words)
 - `yeny.storage`:
     - `MetadataStorage` **(recomendado)**: SQLite WAL para metadatos + binarios `.yny` para datos del índice
     - `JSONStorage`: archivos `.json` simples (simple / depuración)
@@ -202,12 +222,13 @@ Documentos → Preprocesadores → Motor → Almacenamiento
 - `yeny.storage.DatabaseReader`: adaptador de **solo lectura** para ingestar desde tu BD sin crear tablas `yeny_*`
 - `yeny.worker`: worker asíncrono/periódico de reindexación (cero tiempo de inactividad)
 - `yeny.health`: reportes de salud del sistema e índices
-- `yeny.utils`: NLP, helpers de indexación, matemáticas, serialización, helpers de mmap
+- `yeny._native`: cargador opcional de `yeny_native`, banderas de capacidad (`USING_NATIVE_TOKENIZERS`, `USING_NATIVE_SCORING`, `USING_NATIVE_INDEXING`) y control mediante `YENY_DISABLE_NATIVE`
+- `yeny.utils`: NLP (tokenizadores en Python puro con aceleración opcional en Rust `yeny_native` y fallback transparente), helpers de indexación (incluida la orquestación del constructor nativo fusionado), matemáticas, serialización, helpers de mmap
 
 ## ¿Por qué Yeny?
 
 > **Nota:** La comparación a continuación es cualitativa. Los benchmarks de Yeny comparan
-> sus propios motores `core` y `lite`; no evalúan proyectos externos.
+> sus propios motores `core`, `lite` y `count`; no evalúan proyectos externos.
 
 | Característica | Yeny | Whoosh | Meilisearch | Elasticsearch |
 |---|---|---|---|---|
@@ -243,17 +264,22 @@ Puntos de entrada útiles:
 - Referencia de API: [Español](https://github.com/Ariiies/yeny/blob/main/docs/es/15-api-referencia.md), [English](https://github.com/Ariiies/yeny/blob/main/docs/en/15-api-reference.md)
 - Guía de pruebas: [Español](https://github.com/Ariiies/yeny/blob/main/docs/es/16-pruebas.md), [English](https://github.com/Ariiies/yeny/blob/main/docs/en/16-tests.md)
 - Guía de benchmarks: [Español](https://github.com/Ariiies/yeny/blob/main/docs/es/17-benchmarks.md), [English](https://github.com/Ariiies/yeny/blob/main/docs/en/17-benchmarks.md)
+- Backend nativo en Rust: [Español](https://github.com/Ariiies/yeny/blob/main/docs/es/18-backend-rust.md), [English](https://github.com/Ariiies/yeny/blob/main/docs/en/18-rust-backend.md)
 
 ## Benchmarks
 
-Yeny incluye una suite determinista local para comparar `CoreEngine` y
-`LiteEngine` con el mismo corpus generado, consultas y tokenizador:
+Yeny incluye una suite determinista local para comparar `CoreEngine`,
+`LiteEngine` y `CountEngine` con el mismo corpus generado, consultas y tokenizador:
 
 ```bash
 python -m benchmarks run --profile tiny
+
+# Comparación A/B determinista: Python puro vs. backend nativo en Rust (yeny_native)
+python -m benchmarks run --profile medium --no-native
+python -m benchmarks run --profile medium --native
 ```
 
-Mide construcción de índices, latencia de búsqueda pública, persistencia
+Por defecto, los benchmarks autodetectan `yeny_native` (respetando `YENY_DISABLE_NATIVE`); `--native` falla rápido si `yeny_native` no está instalado. Mide construcción de índices, latencia de búsqueda pública, persistencia
 JSON/SQLite, serialización `.yny` y carga por `mmap`, tamaño de artefactos
 y memoria RSS disponible. Los resultados se guardan como JSON con marca
 temporal para que las ejecuciones puedan validarse y compararse sin
@@ -292,13 +318,12 @@ El desarrollo avanza paso a paso—priorizando la ergonomía en Python puro prim
 | Motor | Estado | Descripción |
 |---|---|---|
 | **BM25Engine** | 🧪 Planificado | Scoring de relevancia BM25 — mejor saturación IDF y normalización por longitud de documento que TF-IDF. Ideal para búsqueda de propósito general. |
-| **NanoEngine / CountEngine** | 🧪 Planificado | Motor ultraligero de frecuencia de términos bruta (bag-of-words) con cero overhead de normalización. Diseñado para máxima velocidad en escenarios de coincidencia simple de palabras clave junto a `LiteEngine`. |
 
 ### Vía Paralela: Aceleración con Rust
 
 | Componente | Estado | Descripción |
 |---|---|---|
-| **Rust Core & Tokenizers** | 🦀 En Progreso | Integración gradual de bindings opcionales en Rust (vía PyO3) desarrollados en paralelo para acelerar tokenización, construcción de índices invertidos y kernels de scoring, manteniendo intacto el fallback en Python puro. |
+| **Backend Nativo en Rust (`yeny_native`)** | 🦀 Disponible (Opcional) | Fases 1 y 2 implementadas vía PyO3 + Maturin en `rust/`: tokenizadores integrados, kernels de scoring TAAT zero-copy + Top-K (en memoria y `mmap`) y constructor fusionado de índice invertido con fallback transparente a Python puro y la variable `YENY_DISABLE_NATIVE`. Consulta la [documentación del backend nativo en Rust](https://github.com/Ariiies/yeny/blob/main/docs/es/18-backend-rust.md). |
 
 ### Tentativo / Exploración Futura
 

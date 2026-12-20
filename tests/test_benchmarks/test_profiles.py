@@ -244,7 +244,7 @@ def test_run_config_resolves_default_output():
     config.validate()
 
     assert config.resolved_output_dir().name == "results"
-    assert config.to_dict()["engines"] == ["core", "lite"]
+    assert config.to_dict()["engines"] == ["core", "lite", "count"]
 
 
 @pytest.mark.unit
