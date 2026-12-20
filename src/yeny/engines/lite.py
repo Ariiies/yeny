@@ -3,6 +3,7 @@ from typing import Any, Callable, List, Dict, Tuple, Optional, Union
 from .base import BaseEngine, DocId
 
 from ..utils.index.core import build_index as build_idx_func
+from ..utils.index.native import build_fused_index_bundle
 from ..utils.index.stats import get_doc_len
 from ..utils.math.core import sort_results
 from ..utils.nlp import SimpleTokenizer, CharNgramTokenizer
@@ -76,6 +77,19 @@ class LiteEngine(BaseEngine):
 
         self.total_docs = len(texts)
         if self.total_docs == 0:
+            return
+
+        if _native.USING_NATIVE_INDEXING and _native.native_module is not None:
+            effective_preprocessor = (
+                CharNgramTokenizer(3)
+                if self.preprocessor is _default_lite_preprocessor
+                else self.preprocessor
+            )
+            bundle = build_fused_index_bundle(
+                texts, effective_preprocessor, compute_norms=False,
+            )
+            self.index = bundle.index
+            self.doc_lengths = bundle.doc_lengths
             return
 
         # 1. Preprocess with the configured preprocessor.

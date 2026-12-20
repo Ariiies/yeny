@@ -6,6 +6,7 @@ from .base import BaseEngine, DocId
 
 # import utils functions 
 from ..utils.index.core import build_index as build_idx_func
+from ..utils.index.native import build_fused_index_bundle
 from ..utils.index.stats import get_doc_len, compute_idf
 from ..utils.math.core import sort_results
 from ..utils.nlp import SimpleTokenizer
@@ -64,6 +65,16 @@ class CoreEngine(BaseEngine):
         
         self.total_docs = len(texts)
         if self.total_docs == 0:
+            return
+
+        if _native.USING_NATIVE_INDEXING and _native.native_module is not None:
+            bundle = build_fused_index_bundle(
+                texts, self.preprocessor, compute_norms=True,
+            )
+            assert bundle.doc_norms is not None
+            self.index = bundle.index
+            self.doc_lengths = bundle.doc_lengths
+            self.doc_norms = bundle.doc_norms
             return
 
         # 1. Preprocess with the configured preprocessor.

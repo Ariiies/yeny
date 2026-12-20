@@ -13,6 +13,7 @@ from ..utils.compact import (
     thaw_index,
 )
 from ..utils.index.core import build_index as build_idx_func
+from ..utils.index.native import build_fused_index_bundle
 from ..utils.index.stats import get_doc_len
 from ..utils.mmap_storage import (
     LazyIndex,
@@ -59,6 +60,14 @@ class CountEngine(BaseEngine):
             raise YenyEmptyCorpusError("Cannot index data: the corpus is empty.")
 
         self.total_docs = len(texts)
+        if _native.USING_NATIVE_INDEXING and _native.native_module is not None:
+            bundle = build_fused_index_bundle(
+                texts, self.preprocessor, compute_norms=False,
+            )
+            self.index = bundle.index
+            self.doc_lengths = bundle.doc_lengths
+            return
+
         tokenized = parallel_preprocess(texts, self.preprocessor, SimpleTokenizer())
         self.index = build_idx_func(tokenized)
         raw_doc_lengths = get_doc_len(self.index, self.total_docs)
