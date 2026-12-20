@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import heapq
 from typing import Any, Callable
 
 from ..exceptions import YenyEmptyCorpusError
@@ -83,29 +84,98 @@ class CountEngine(BaseEngine):
         # Aggregate duplicate query terms so each postings list is fetched once.
         term_weights: dict[str, int] = {}
         for token in query:
-            if token in self.index:
-                term_weights[token] = term_weights.get(token, 0) + 1
-        if not term_weights:
+            term_weights[token] = term_weights.get(token, 0) + 1
+
+        index_get = self.index.get
+        term_postings: list[tuple[Any, int]] = []
+        for token, weight in term_weights.items():
+            postings = index_get(token)
+            if postings is not None and len(postings) > 0:
+                term_postings.append((postings, weight))
+        if not term_postings:
             return []
 
-        scores: dict[int, float] = {}
-        for token, weight in term_weights.items():
-            postings = self.index[token]
-            for doc_id, tf in postings.items():
-                if tf > 0:
-                    scores[doc_id] = scores.get(doc_id, 0.0) + float(tf * weight)
+        id_get = self.id_map.get
+        if len(term_postings) == 1:
+            postings, weight = term_postings[0]
+            candidate_count = len(postings)
+            if weight == 1:
+                candidates = ((tf, -doc_id) for doc_id, tf in postings.items() if tf > 0)
+            else:
+                candidates = ((tf * weight, -doc_id) for doc_id, tf in postings.items() if tf > 0)
+            use_heap = top_k < candidate_count
+            ranked = heapq.nlargest(top_k, candidates) if use_heap else sorted(candidates, reverse=True)
+            mapped: list[tuple[DocId, float]] = []
+            for score, neg_doc_id in ranked:
+                ext_id = id_get(-neg_doc_id)
+                if ext_id is None:
+                    continue
+                mapped.append((ext_id, float(score)))
+                if len(mapped) >= top_k:
+                    return mapped
+            if use_heap and len(mapped) < top_k:
+                # Tombstones reduced top_k slice; fall back to full sort.
+                full_candidates = (
+                    ((tf, -doc_id) if weight == 1 else (tf * weight, -doc_id))
+                    for doc_id, tf in postings.items()
+                    if tf > 0
+                )
+                mapped = []
+                for score, neg_doc_id in sorted(full_candidates, reverse=True):
+                    ext_id = id_get(-neg_doc_id)
+                    if ext_id is None:
+                        continue
+                    mapped.append((ext_id, float(score)))
+                    if len(mapped) >= top_k:
+                        break
+            return mapped
+
+        first_postings, first_weight = term_postings[0]
+        if first_weight == 1:
+            scores: dict[int, int] = {
+                doc_id: tf for doc_id, tf in first_postings.items() if tf > 0
+            }
+        else:
+            scores = {
+                doc_id: tf * first_weight for doc_id, tf in first_postings.items() if tf > 0
+            }
+        scores_get = scores.get
+        for postings, weight in term_postings[1:]:
+            if weight == 1:
+                for doc_id, tf in postings.items():
+                    if tf > 0:
+                        scores[doc_id] = scores_get(doc_id, 0) + tf
+            else:
+                for doc_id, tf in postings.items():
+                    if tf > 0:
+                        scores[doc_id] = scores_get(doc_id, 0) + tf * weight
         if not scores:
             return []
 
-        ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
-        mapped: list[tuple[DocId, float]] = []
-        for doc_id, score in ranked:
-            ext_id = self.id_map.get(doc_id)
+        use_heap = top_k < len(scores)
+        if use_heap:
+            ranked = heapq.nlargest(top_k, ((s, -d) for d, s in scores.items()))
+        else:
+            ranked = sorted(((s, -d) for d, s in scores.items()), reverse=True)
+
+        mapped = []
+        for score, neg_doc_id in ranked:
+            ext_id = id_get(-neg_doc_id)
             if ext_id is None:
                 continue
-            mapped.append((ext_id, score))
+            mapped.append((ext_id, float(score)))
             if len(mapped) >= top_k:
-                break
+                return mapped
+        if use_heap and len(mapped) < top_k:
+            # Tombstones reduced top_k slice; fall back to full sort.
+            mapped = []
+            for score, neg_doc_id in sorted(((s, -d) for d, s in scores.items()), reverse=True):
+                ext_id = id_get(-neg_doc_id)
+                if ext_id is None:
+                    continue
+                mapped.append((ext_id, float(score)))
+                if len(mapped) >= top_k:
+                    break
         return mapped
 
     def persist(self, name: str) -> None:

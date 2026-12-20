@@ -178,6 +178,71 @@ class CompactDocLengths:
         return f"CompactDocLengths(size={len(self._data)})"
 
 
+# Compact Document Norms
+
+class CompactDocNorms:
+    """Flat float64 array of L2 document norms, indexed by doc_id.
+
+    Replaces ``Dict[int, float]`` with a contiguous ``array.array('d')``
+    buffer exposing the PEP 688 buffer protocol for zero-copy consumers.
+    """
+
+    __slots__ = ("_data",)
+
+    def __init__(self, data: "array.array[float]") -> None:
+        self._data = data
+
+    @classmethod
+    def from_dict(cls, d: Dict[int, float], total_docs: int) -> "CompactDocNorms":
+        """Convert a ``{doc_id: norm}`` dict to compact float64 form."""
+        arr = array.array("d", bytes(8 * total_docs))
+        for doc_id, norm in d.items():
+            arr[int(doc_id)] = float(norm)
+        return cls(arr)
+
+    def __buffer__(self, flags: int) -> memoryview:
+        return memoryview(self._data)
+
+    def get(self, doc_id: int, default: float = 0.0) -> float:
+        if 0 <= doc_id < len(self._data):
+            return self._data[doc_id]
+        return default
+
+    def __getitem__(self, doc_id: int) -> float:
+        return self._data[doc_id]
+
+    def __setitem__(self, doc_id: int, value: float) -> None:
+        if doc_id >= len(self._data):
+            extend_size = doc_id - len(self._data) + 1
+            self._data.extend(array.array("d", bytes(8 * extend_size)))
+        self._data[doc_id] = float(value)
+
+    def __contains__(self, doc_id: object) -> bool:
+        return isinstance(doc_id, int) and not isinstance(doc_id, bool) and 0 <= doc_id < len(self._data)
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def __bool__(self) -> bool:
+        return len(self._data) > 0
+
+    def keys(self) -> range:
+        return range(len(self._data))
+
+    def values(self) -> "array.array[float]":
+        return self._data
+
+    def items(self) -> Iterator[Tuple[int, float]]:
+        return enumerate(self._data)
+
+    def to_dict(self) -> Dict[int, float]:
+        """Thaw back to a regular dict (for storage serialization)."""
+        return {i: float(v) for i, v in enumerate(self._data)}
+
+    def __repr__(self) -> str:
+        return f"CompactDocNorms(size={len(self._data)})"
+
+
 # Helpers
 
 def freeze_index(
@@ -206,3 +271,11 @@ def freeze_doc_lengths(
 ) -> CompactDocLengths:
     """Convert doc_lengths dict to compact array."""
     return CompactDocLengths.from_dict(doc_lengths, total_docs)
+
+
+def freeze_doc_norms(
+    doc_norms: Dict[int, float],
+    total_docs: int,
+) -> CompactDocNorms:
+    """Convert doc_norms dict to compact float64 array."""
+    return CompactDocNorms.from_dict(doc_norms, total_docs)

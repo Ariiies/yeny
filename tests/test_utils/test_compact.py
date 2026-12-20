@@ -4,9 +4,11 @@ import pytest
 from yeny.utils.compact import (
     CompactPostings,
     CompactDocLengths,
+    CompactDocNorms,
     freeze_index,
     thaw_index,
     freeze_doc_lengths,
+    freeze_doc_norms,
 )
 
 class TestCompactPostings:
@@ -291,3 +293,76 @@ class TestFreezeThawHelpers:
         frozen = freeze_doc_lengths(original, total_docs=4)
         result = frozen.to_dict()
         assert result == original
+
+    def test_freeze_doc_norms_roundtrip(self):
+        original = {0: 1.25, 1: 0.0, 2: 2.5, 3: 0.75}
+        frozen = freeze_doc_norms(original, total_docs=4)
+        assert isinstance(frozen, CompactDocNorms)
+        assert frozen.to_dict() == original
+
+
+class TestCompactDocNorms:
+
+    def test_from_dict_empty(self):
+        norms = CompactDocNorms.from_dict({}, total_docs=0)
+        assert len(norms) == 0
+        assert bool(norms) is False
+
+    def test_from_dict_pads_zeros_and_handles_string_keys(self):
+        norms = CompactDocNorms.from_dict({"0": 1.5, 2: 2.25}, total_docs=4)
+        assert len(norms) == 4
+        assert bool(norms) is True
+        assert norms.get(0) == 1.5
+        assert norms.get(1) == 0.0
+        assert norms.get(2) == 2.25
+        assert norms.get(3) == 0.0
+
+    def test_get_out_of_range_and_negative(self):
+        norms = CompactDocNorms.from_dict({0: 1.5}, total_docs=2)
+        assert norms.get(99) == 0.0
+        assert norms.get(99, -1.0) == -1.0
+        assert norms.get(-1) == 0.0
+        assert norms.get(-1, -2.0) == -2.0
+
+    def test_getitem_and_indexerror(self):
+        norms = CompactDocNorms.from_dict({0: 1.5, 1: 2.5}, total_docs=2)
+        assert norms[0] == 1.5
+        assert norms[1] == 2.5
+        with pytest.raises(IndexError):
+            _ = norms[99]
+
+    def test_setitem_updates_and_extends(self):
+        norms = CompactDocNorms.from_dict({0: 1.0, 1: 2.0}, total_docs=2)
+        norms[0] = 3.5
+        norms[4] = 4.25
+        assert len(norms) == 5
+        assert norms[0] == 3.5
+        assert norms[1] == 2.0
+        assert norms[2] == 0.0
+        assert norms[4] == 4.25
+
+    def test_contains(self):
+        norms = CompactDocNorms.from_dict({0: 1.0, 1: 2.0}, total_docs=2)
+        assert 0 in norms
+        assert 1 in norms
+        assert -1 not in norms
+        assert 2 not in norms
+        assert True not in norms
+        assert "0" not in norms
+
+    def test_keys_values_items_to_dict_repr(self):
+        norms = CompactDocNorms.from_dict({0: 1.5, 1: 2.5}, total_docs=2)
+        assert list(norms.keys()) == [0, 1]
+        assert list(norms.values()) == [1.5, 2.5]
+        assert list(norms.items()) == [(0, 1.5), (1, 2.5)]
+        assert norms.to_dict() == {0: 1.5, 1: 2.5}
+        assert "size=2" in repr(norms)
+
+    def test_buffer_protocol_float64(self):
+        norms = CompactDocNorms.from_dict({0: 1.5, 1: 0.5, 2: 3.25}, total_docs=3)
+        with memoryview(norms) as mv:
+            assert mv.format == "d"
+            assert mv.itemsize == 8
+            assert mv.c_contiguous is True
+            assert list(mv) == [1.5, 0.5, 3.25]
+        assert norms[2] == 3.25
